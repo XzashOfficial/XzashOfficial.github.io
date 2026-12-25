@@ -9,6 +9,7 @@
   --accent-hover: #7c7ff6;
   --gray: #94a3b8;
   --yellow: #eab308;
+  --blue: #38bdf8;
   --green: #22c55e;
   --red: #ef4444;
   --radius: 14px;
@@ -110,7 +111,9 @@ body {
 /* Краткая статистика */
 .quick-stats {
   margin: 22px auto 26px;
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
@@ -119,9 +122,6 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 999px;
-  position: relative;
-  left: 50%;
-  transform: translateX(-50%);
 }
 
 .stat-pill {
@@ -267,6 +267,12 @@ body {
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.2s, background 0.2s, transform 0.12s;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .btn-primary {
@@ -437,6 +443,7 @@ body {
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -449,7 +456,7 @@ body {
   justify-content: space-between;
 }
 
-/* Кнопка цикличного статуса (1 клик: серый -> жёлтый -> зелёный -> красный) */
+/* Кнопка цикличного статуса (1 клик: серый -> жёлтый -> голубой -> зелёный -> красный) */
 .status-cycle-btn {
   display: inline-flex;
   align-items: center;
@@ -490,6 +497,13 @@ body {
   flex-shrink: 0;
 }
 
+/* Цвета точек для фильтров (единый источник правды в CSS) */
+.status-dot.dot-none { color: var(--gray); }
+.status-dot.dot-plan { color: #facc15; }
+.status-dot.dot-active { color: var(--blue); }
+.status-dot.dot-done { color: #4ade80; }
+.status-dot.dot-dropped { color: #f87171; }
+
 /* 1. None — серый */
 .status-none {
   background: rgba(148, 163, 184, 0.14);
@@ -504,14 +518,21 @@ body {
   border-color: rgba(234, 179, 8, 0.4);
 }
 
-/* 3. Watched / Пройдено / Прочитано — зелёный */
+/* 3. Смотрю / Играю / Читаю — голубой */
+.status-active {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--blue);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+/* 4. Просмотрено / Пройдено / Прочитано — зелёный */
 .status-done {
   background: rgba(34, 197, 94, 0.16);
   color: #4ade80;
   border-color: rgba(34, 197, 94, 0.4);
 }
 
-/* 4. Dropped / Брошено — красный */
+/* 5. Брошено — красный */
 .status-dropped {
   background: rgba(239, 68, 68, 0.16);
   color: #f87171;
@@ -743,9 +764,59 @@ body {
 .modal-actions-right {
   display: flex;
   gap: 8px;
+  margin-left: auto;
+}
+
+/* Блок резервного копирования в модалке профиля */
+.backup-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.backup-title {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.backup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
 /* Подробная статистика */
+.stats-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.stats-tab-btn {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+
+.stats-tab-btn:hover {
+  color: var(--text);
+  border-color: #3a4566;
+}
+
+.stats-tab-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -781,11 +852,22 @@ body {
 
 .bar-row {
   display: grid;
-  grid-template-columns: 110px 1fr 34px;
+  grid-template-columns: 120px 1fr 34px;
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
   font-size: 13px;
+}
+
+.bar-row > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-row > span:last-child {
+  text-align: right;
+  color: var(--muted);
 }
 
 .bar-track {
@@ -800,6 +882,12 @@ body {
   background: var(--accent);
   border-radius: 999px;
 }
+
+.bar-fill.status-bar-none { background: var(--gray); }
+.bar-fill.status-bar-plan { background: var(--yellow); }
+.bar-fill.status-bar-active { background: var(--blue); }
+.bar-fill.status-bar-done { background: var(--green); }
+.bar-fill.status-bar-dropped { background: var(--red); }
 
 .extremes-grid {
   display: grid;
@@ -842,7 +930,8 @@ body {
   }
 
   .stats-grid,
-  .extremes-grid {
+  .extremes-grid,
+  .backup-actions {
     grid-template-columns: 1fr;
   }
 }

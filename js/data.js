@@ -3,11 +3,20 @@ const STORAGE_KEYS = {
   oldMovies: "movieDiary_movies_v1",
   notes: "movieDiary_notes_v1",
   profile: "movieDiary_profile_v1",
+  failedPosters: "movieDiary_failedPosters_v1",
 };
 
 // Строгий порядок смены статусов по одному клику:
-// серый -> жёлтый -> зелёный -> красный
-const STATUS_ORDER = ["none", "plan", "done", "dropped"];
+// серый -> жёлтый -> голубой -> зелёный -> красный
+const STATUS_ORDER = ["none", "plan", "active", "done", "dropped"];
+
+const GLOBAL_STATUS_LABELS = {
+  none: "Без статуса",
+  plan: "В планах",
+  active: "В процессе",
+  done: "Завершено",
+  dropped: "Брошено",
+};
 
 const CATEGORY_CONFIG = {
   movies: {
@@ -24,6 +33,7 @@ const CATEGORY_CONFIG = {
     statuses: {
       none: "Без статуса",
       plan: "Watchlist",
+      active: "Смотрю",
       done: "Просмотрено",
       dropped: "Брошено",
     },
@@ -42,6 +52,7 @@ const CATEGORY_CONFIG = {
     statuses: {
       none: "Без статуса",
       plan: "Watchlist",
+      active: "Смотрю",
       done: "Просмотрено",
       dropped: "Брошено",
     },
@@ -60,6 +71,7 @@ const CATEGORY_CONFIG = {
     statuses: {
       none: "Без статуса",
       plan: "В планах",
+      active: "Играю",
       done: "Пройдено",
       dropped: "Брошено",
     },
@@ -78,6 +90,7 @@ const CATEGORY_CONFIG = {
     statuses: {
       none: "Без статуса",
       plan: "В планах",
+      active: "Читаю",
       done: "Прочитано",
       dropped: "Брошено",
     },
@@ -306,7 +319,7 @@ function loadCatalog() {
       };
     }
 
-    // Аккуратный перенос старых фильмов из v1, если пользователь их уже добавлял
+    // Перенос старых фильмов из v1 (оставим до переезда на Supabase)
     const oldMovies = localStorage.getItem(STORAGE_KEYS.oldMovies);
     const base = cloneDefaultCatalog();
     if (oldMovies) {
@@ -353,4 +366,18 @@ function loadProfile() {
 
 function saveProfile(profile) {
   localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
+}
+
+function loadFailedPosters() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.failedPosters);
+    const parsed = saved ? JSON.parse(saved) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFailedPosters(failedMap) {
+  localStorage.setItem(STORAGE_KEYS.failedPosters, JSON.stringify(failedMap));
 }

@@ -1,10 +1,12 @@
 let catalog = loadCatalog();
 let notes = loadNotes();
 let profile = loadProfile();
+let failedPosters = loadFailedPosters();
 
 let activeTab = "movies";
 let activeStatusFilter = "all";
-const attemptedPosterIds = new Set();
+let statsViewMode = "current";
+const inFlightPosterIds = new Set();
 
 // Элементы профиля и статистики
 const avatarBtn = document.getElementById("avatarBtn");
@@ -55,6 +57,7 @@ const itemRatingInput = document.getElementById("itemRating");
 const ratingValueLabel = document.getElementById("ratingValueLabel");
 const itemReviewInput = document.getElementById("itemReview");
 const deleteItemBtn = document.getElementById("deleteItemBtn");
+const saveItemBtn = document.getElementById("saveItemBtn");
 
 let modalCurrentStatus = "none";
 
@@ -68,16 +71,21 @@ const noteTagInput = document.getElementById("noteTag");
 const noteContentInput = document.getElementById("noteContent");
 const deleteNoteBtn = document.getElementById("deleteNoteBtn");
 
-// Модалка профиля
+// Модалка профиля и резервной копии
 const profileModal = document.getElementById("profileModal");
 const profileForm = document.getElementById("profileForm");
 const inputAvatar = document.getElementById("inputAvatar");
 const inputName = document.getElementById("inputName");
 const inputBio = document.getElementById("inputBio");
+const exportDataBtn = document.getElementById("exportDataBtn");
+const importDataBtn = document.getElementById("importDataBtn");
+const importFileInput = document.getElementById("importFileInput");
 
 // Модалка статистики
 const statsModal = document.getElementById("statsModal");
 const statsModalTitle = document.getElementById("statsModalTitle");
+const statsTabs = document.getElementById("statsTabs");
+const statsCurrentTabBtn = document.getElementById("statsCurrentTabBtn");
 const statsBody = document.getElementById("statsBody");
 
 function escapeHtml(str) {
@@ -90,6 +98,26 @@ function escapeHtml(str) {
 
 function isSafeUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+}
+
+function normalizeTitleKey(title) {
+  return String(title || "").trim().toLowerCase();
+}
+
+function hasPosterAttemptFailed(item) {
+  return failedPosters[item.id] === normalizeTitleKey(item.title);
+}
+
+function markPosterFailed(id, title) {
+  failedPosters[id] = normalizeTitleKey(title);
+  saveFailedPosters(failedPosters);
+}
+
+function clearPosterFailed(id) {
+  if (id in failedPosters) {
+    delete failedPosters[id];
+    saveFailedPosters(failedPosters);
+  }
 }
 
 function getNextStatus(current) {
@@ -135,14 +163,18 @@ function renderProfile() {
   profileBio.textContent = profile.bio || "Нажми, чтобы добавить описание";
 }
 
+function getAllMediaItems() {
+  return [
+    ...catalog.movies,
+    ...catalog.series,
+    ...catalog.games,
+    ...catalog.books,
+  ];
+}
+
 function renderQuickStats() {
   if (activeTab === "notes") {
-    const allMedia = [
-      ...catalog.movies,
-      ...catalog.series,
-      ...catalog.games,
-      ...catalog.books,
-    ];
+    const allMedia = getAllMediaItems();
     const doneTotal = allMedia.filter((item) => item.status === "done").length;
 
     quickCount.textContent = notes.length;
@@ -177,7 +209,7 @@ function renderStatusFilters() {
     ...STATUS_ORDER.map((statusKey) => ({
       key: statusKey,
       label: cfg.statuses[statusKey],
-      dotClass: `status-${statusKey}`,
+      dotClass: `dot-${statusKey}`,
     })),
   ];
 
@@ -189,20 +221,12 @@ function renderStatusFilters() {
         class="status-filter-pill ${activeStatusFilter === p.key ? "active" : ""}"
         data-status-filter="${p.key}"
       >
-        ${p.dotClass ? `<span class="status-dot ${p.dotClass}" style="background: currentColor"></span>` : ""}
+        ${p.dotClass ? `<span class="status-dot ${p.dotClass}"></span>` : ""}
         ${escapeHtml(p.label)}
       </button>
     `
     )
     .join("");
-
-  // Подкрасим точки в фильтре соответствующими цветами
-  statusFilterBar.querySelectorAll(".status-dot").forEach((dot) => {
-    if (dot.classList.contains("status-none")) dot.style.color = "#94a3b8";
-    if (dot.classList.contains("status-plan")) dot.style.color = "#facc15";
-    if (dot.classList.contains("status-done")) dot.style.color = "#4ade80";
-    if (dot.classList.contains("status-dropped")) dot.style.color = "#f87171";
-  });
 }
 
 function renderGenreFilter() {
@@ -225,20 +249,27 @@ function renderCatalog() {
   const selectedGenre = genreFilter.value;
   const sortMode = sortSelect.value;
 
-  let filtered = list.filter((item) => {
+  const filtered = list.filter((item) => {
     const matchesQuery =
       item.title.toLowerCase().includes(query) ||
       (item.review || "").toLowerCase().includes(query) ||
       (item.genre || "").toLowerCase().includes(query);
     const matchesGenre = selectedGenre === "all" || item.genre === selectedGenre;
-    const itemStatus = item.status || "none";
+    const itemStatus = STATUS_ORDER.includes(item.status) ? item.status : "none";
     const matchesStatus = activeStatusFilter === "all" || itemStatus === activeStatusFilter;
     return matchesQuery && matchesGenre && matchesStatus;
   });
 
+  // Карточки без оценки (0) всегда уходят в конец при сортировке по рейтингу
   filtered.sort((a, b) => {
-    if (sortMode === "rating-desc") return (b.rating || 0) - (a.rating || 0);
-    if (sortMode === "rating-asc") return (a.rating || 0) - (b.rating || 0);
+    if (sortMode === "rating-desc" || sortMode === "rating-asc") {
+      const ra = Number(a.rating) || 0;
+      const rb = Number(b.rating) || 0;
+      if (ra === 0 && rb === 0) return a.title.localeCompare(b.title, "ru");
+      if (ra === 0) return 1;
+      if (rb === 0) return -1;
+      return sortMode === "rating-desc" ? rb - ra : ra - rb;
+    }
     if (sortMode === "year-desc") return (b.year || 0) - (a.year || 0);
     return a.title.localeCompare(b.title, "ru");
   });
@@ -254,7 +285,7 @@ function renderCatalog() {
     .map((item) => {
       const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
       const hasPoster = isSafeUrl(item.poster);
-      const isLoadingPoster = !hasPoster && !attemptedPosterIds.has(item.id);
+      const isLoadingPoster = !hasPoster && !hasPosterAttemptFailed(item);
 
       return `
       <article class="media-card" data-id="${escapeHtml(item.id)}">
@@ -291,7 +322,7 @@ function renderCatalog() {
     })
     .join("");
 
-  // Защита от битых картинок: если внешняя ссылка не загрузилась, ставим иконку раздела
+  // Защита от битых картинок
   itemsGrid.querySelectorAll(".poster-img").forEach((img) => {
     img.addEventListener("error", () => {
       const wrap = img.parentElement;
@@ -302,24 +333,31 @@ function renderCatalog() {
     });
   });
 
-  // Автоматически подтягиваем постеры из сети для карточек, у которых их ещё нет
   hydrateMissingPosters(activeTab, filtered);
 }
 
 async function hydrateMissingPosters(category, items) {
-  const missing = items.filter((item) => !isSafeUrl(item.poster) && !attemptedPosterIds.has(item.id));
+  const missing = items.filter(
+    (item) =>
+      !isSafeUrl(item.poster) &&
+      !hasPosterAttemptFailed(item) &&
+      !inFlightPosterIds.has(item.id)
+  );
   if (!missing.length) return;
 
   for (const item of missing) {
-    attemptedPosterIds.add(item.id);
+    inFlightPosterIds.add(item.id);
     const posterUrl = await findPosterOnline(category, item.title);
+    inFlightPosterIds.delete(item.id);
 
     if (posterUrl) {
       item.poster = posterUrl;
+      clearPosterFailed(item.id);
       saveCatalog(catalog);
+    } else {
+      markPosterFailed(item.id, item.title);
     }
 
-    // Аккуратно обновляем постер прямо в нужной карточке без перерисовки всей сетки
     if (activeTab === category) {
       const card = itemsGrid.querySelector(`.media-card[data-id="${CSS.escape(item.id)}"]`);
       const wrap = card?.querySelector(".poster-wrap");
@@ -389,11 +427,9 @@ function renderActiveView() {
   }
 }
 
-function renderDetailedStats() {
-  const categoryKey = activeTab === "notes" ? "movies" : activeTab;
+function renderCategoryStats(categoryKey) {
   const cfg = CATEGORY_CONFIG[categoryKey];
   const list = catalog[categoryKey] || [];
-
   statsModalTitle.textContent = `Статистика: ${cfg.icon} ${cfg.name}`;
 
   if (!list.length) {
@@ -410,12 +446,12 @@ function renderDetailedStats() {
   const statusCounts = STATUS_ORDER.map((key) => ({
     key,
     label: cfg.statuses[key],
-    count: list.filter((i) => (i.status || "none") === key).length,
+    count: list.filter((i) => (STATUS_ORDER.includes(i.status) ? i.status : "none") === key).length,
   }));
 
   const sortedByRating = [...rated].sort((a, b) => b.rating - a.rating);
   const best = sortedByRating[0];
-  const worst = sortedByRating[sortedByRating.length - 1];
+  const worst = sortedByRating.length > 1 ? sortedByRating[sortedByRating.length - 1] : null;
 
   const genreCounts = {};
   list.forEach((m) => {
@@ -424,13 +460,6 @@ function renderDetailedStats() {
   const topGenres = Object.entries(genreCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
-
-  const statusColors = {
-    none: "#94a3b8",
-    plan: "#eab308",
-    done: "#22c55e",
-    dropped: "#ef4444",
-  };
 
   statsBody.innerHTML = `
     <div class="stats-grid">
@@ -446,7 +475,7 @@ function renderDetailedStats() {
         return `
           <div class="bar-row">
             <span>${escapeHtml(s.label)}</span>
-            <div class="bar-track"><div class="bar-fill" style="width: ${pct}%; background: ${statusColors[s.key]}"></div></div>
+            <div class="bar-track"><div class="bar-fill status-bar-${s.key}" style="width: ${pct}%"></div></div>
             <span>${s.count}</span>
           </div>
         `;
@@ -476,15 +505,178 @@ function renderDetailedStats() {
           <small>🏆 Лучшее</small>
           <strong>${escapeHtml(best.title)} (${best.rating}/10)</strong>
         </div>
-        <div class="extreme-card">
-          <small>📉 Ниже всего</small>
-          <strong>${escapeHtml(worst.title)} (${worst.rating}/10)</strong>
-        </div>
+        ${
+          worst
+            ? `
+          <div class="extreme-card">
+            <small>📉 Ниже всего</small>
+            <strong>${escapeHtml(worst.title)} (${worst.rating}/10)</strong>
+          </div>
+        `
+            : ""
+        }
       </div>
     `
         : ""
     }
   `;
+}
+
+function renderNotesStats() {
+  statsModalTitle.textContent = "Статистика: 📝 Заметки";
+
+  if (!notes.length) {
+    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">Заметок пока нет.</p>`;
+    return;
+  }
+
+  const tagCounts = {};
+  notes.forEach((n) => {
+    const tag = (n.tag || "").trim() || "Без тега";
+    tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+  });
+  const topTags = Object.entries(tagCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+
+  const uniqueTags = Object.keys(tagCounts).filter((t) => t !== "Без тега").length;
+  const totalWords = notes.reduce(
+    (sum, n) => sum + ((n.content || "").trim().split(/\s+/).filter(Boolean).length),
+    0
+  );
+
+  statsBody.innerHTML = `
+    <div class="stats-grid">
+      <div class="stats-box"><strong>${notes.length}</strong><span>Всего заметок</span></div>
+      <div class="stats-box"><strong>${uniqueTags}</strong><span>Уникальных тегов</span></div>
+      <div class="stats-box"><strong>${totalWords}</strong><span>Слов написано</span></div>
+    </div>
+
+    <div class="stats-section-title">По тегам</div>
+    ${topTags
+      .map(([tag, num]) => {
+        const pct = Math.round((num / notes.length) * 100);
+        return `
+          <div class="bar-row">
+            <span>${escapeHtml(tag)}</span>
+            <div class="bar-track"><div class="bar-fill" style="width: ${pct}%"></div></div>
+            <span>${num}</span>
+          </div>
+        `;
+      })
+      .join("")}
+  `;
+}
+
+function renderGlobalStats() {
+  statsModalTitle.textContent = "Общая статистика профиля";
+  const allMedia = getAllMediaItems();
+  const totalMedia = allMedia.length;
+
+  if (!totalMedia && !notes.length) {
+    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">Профиль пока пуст.</p>`;
+    return;
+  }
+
+  const rated = allMedia.filter((item) => Number(item.rating) > 0);
+  const avg = rated.length
+    ? (rated.reduce((s, m) => s + Number(m.rating), 0) / rated.length).toFixed(2)
+    : "—";
+  const doneTotal = allMedia.filter((i) => i.status === "done").length;
+
+  const categoryRows = Object.entries(CATEGORY_CONFIG).map(([key, cfg]) => ({
+    label: `${cfg.icon} ${cfg.name}`,
+    count: (catalog[key] || []).length,
+  }));
+
+  const statusCounts = STATUS_ORDER.map((key) => ({
+    key,
+    label: GLOBAL_STATUS_LABELS[key],
+    count: allMedia.filter((i) => (STATUS_ORDER.includes(i.status) ? i.status : "none") === key).length,
+  }));
+
+  const sortedByRating = [...rated].sort((a, b) => b.rating - a.rating);
+  const best = sortedByRating[0];
+  const worst = sortedByRating.length > 1 ? sortedByRating[sortedByRating.length - 1] : null;
+
+  statsBody.innerHTML = `
+    <div class="stats-grid">
+      <div class="stats-box"><strong>${totalMedia}</strong><span>Всего в каталоге</span></div>
+      <div class="stats-box"><strong>${avg}</strong><span>Общая средняя</span></div>
+      <div class="stats-box"><strong>${doneTotal}</strong><span>Завершено</span></div>
+    </div>
+
+    <div class="stats-section-title">По разделам (и заметок: ${notes.length})</div>
+    ${categoryRows
+      .map((row) => {
+        const pct = totalMedia ? Math.round((row.count / totalMedia) * 100) : 0;
+        return `
+          <div class="bar-row">
+            <span>${escapeHtml(row.label)}</span>
+            <div class="bar-track"><div class="bar-fill" style="width: ${pct}%"></div></div>
+            <span>${row.count}</span>
+          </div>
+        `;
+      })
+      .join("")}
+
+    <div class="stats-section-title">По статусам во всём каталоге</div>
+    ${statusCounts
+      .map((s) => {
+        const pct = totalMedia ? Math.round((s.count / totalMedia) * 100) : 0;
+        return `
+          <div class="bar-row">
+            <span>${escapeHtml(s.label)}</span>
+            <div class="bar-track"><div class="bar-fill status-bar-${s.key}" style="width: ${pct}%"></div></div>
+            <span>${s.count}</span>
+          </div>
+        `;
+      })
+      .join("")}
+
+    ${
+      best
+        ? `
+      <div class="stats-section-title">Крайности всего профиля</div>
+      <div class="extremes-grid">
+        <div class="extreme-card">
+          <small>🏆 Высшая оценка</small>
+          <strong>${escapeHtml(best.title)} (${best.rating}/10)</strong>
+        </div>
+        ${
+          worst
+            ? `
+          <div class="extreme-card">
+            <small>📉 Ниже всего</small>
+            <strong>${escapeHtml(worst.title)} (${worst.rating}/10)</strong>
+          </div>
+        `
+            : ""
+        }
+      </div>
+    `
+        : ""
+    }
+  `;
+}
+
+function renderDetailedStats() {
+  statsCurrentTabBtn.textContent =
+    activeTab === "notes"
+      ? "📝 Заметки"
+      : `${CATEGORY_CONFIG[activeTab].icon} ${CATEGORY_CONFIG[activeTab].name}`;
+
+  statsTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.statsMode === statsViewMode);
+  });
+
+  if (statsViewMode === "all") {
+    renderGlobalStats();
+  } else if (activeTab === "notes") {
+    renderNotesStats();
+  } else {
+    renderCategoryStats(activeTab);
+  }
 }
 
 function openModal(modalEl) {
@@ -553,6 +745,78 @@ function openProfileModal() {
   openModal(profileModal);
 }
 
+// Экспорт данных в JSON
+function exportBackup() {
+  const payload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profile,
+    catalog,
+    notes,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `xzash-backup-${dateStamp}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+// Импорт данных из JSON
+async function importBackupFile(file) {
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+
+    if (!parsed || typeof parsed !== "object" || (!parsed.catalog && !parsed.notes && !parsed.profile)) {
+      alert("Файл не похож на резервную копию этого сайта.");
+      return;
+    }
+
+    if (!confirm("Импорт заменит текущие данные профиля, каталога и заметок. Продолжить?")) {
+      return;
+    }
+
+    if (parsed.profile && typeof parsed.profile === "object") {
+      profile = {
+        avatar: String(parsed.profile.avatar || DEFAULT_PROFILE.avatar),
+        name: String(parsed.profile.name || DEFAULT_PROFILE.name),
+        bio: String(parsed.profile.bio || ""),
+      };
+      saveProfile(profile);
+    }
+
+    if (parsed.catalog && typeof parsed.catalog === "object") {
+      const base = cloneDefaultCatalog();
+      catalog = {
+        movies: Array.isArray(parsed.catalog.movies) ? parsed.catalog.movies : base.movies,
+        series: Array.isArray(parsed.catalog.series) ? parsed.catalog.series : base.series,
+        games: Array.isArray(parsed.catalog.games) ? parsed.catalog.games : base.games,
+        books: Array.isArray(parsed.catalog.books) ? parsed.catalog.books : base.books,
+      };
+      saveCatalog(catalog);
+    }
+
+    if (Array.isArray(parsed.notes)) {
+      notes = parsed.notes;
+      saveNotes(notes);
+    }
+
+    failedPosters = {};
+    saveFailedPosters(failedPosters);
+
+    renderProfile();
+    renderActiveView();
+    closeModal(profileModal);
+    alert("Резервная копия успешно восстановлена!");
+  } catch {
+    alert("Не удалось прочитать файл — проверь, что это корректный JSON.");
+  }
+}
+
 // Переключение вкладок
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -601,7 +865,6 @@ itemsGrid.addEventListener("click", (e) => {
       return;
     }
 
-    // Мгновенно меняем цвет, текст и даём лёгкий отклик без перерисовки постера
     statusBtn.className = `status-cycle-btn status-${next} pop`;
     statusBtn.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, next))}</span>`;
     setTimeout(() => statusBtn.classList.remove("pop"), 220);
@@ -628,6 +891,9 @@ findPosterBtn.addEventListener("click", async () => {
     itemTitleInput.focus();
     return;
   }
+  const currentId = itemIdInput.value;
+  if (currentId) clearPosterFailed(currentId);
+
   findPosterBtn.disabled = true;
   findPosterBtn.textContent = "Ищу...";
   const foundUrl = await findPosterOnline(activeTab, title);
@@ -656,16 +922,29 @@ itemRatingInput.addEventListener("input", () => {
 itemForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = itemIdInput.value;
+  const finalId = id || `${activeTab[0]}_${Date.now()}`;
   const title = itemTitleInput.value.trim();
   let poster = itemPosterInput.value.trim();
 
-  // Если ссылку не вставляли вручную, пробуем найти постер перед сохранением
+  saveItemBtn.disabled = true;
+  saveItemBtn.textContent = "Сохраняю...";
+
   if (!poster && title) {
     poster = await findPosterOnline(activeTab, title);
+    if (!poster) {
+      markPosterFailed(finalId, title);
+    } else {
+      clearPosterFailed(finalId);
+    }
+  } else if (poster) {
+    clearPosterFailed(finalId);
   }
 
+  saveItemBtn.disabled = false;
+  saveItemBtn.textContent = "Сохранить";
+
   const itemData = {
-    id: id || `${activeTab[0]}_${Date.now()}`,
+    id: finalId,
     title,
     year: Number(itemYearInput.value),
     genre: itemGenreInput.value.trim(),
@@ -689,7 +968,12 @@ itemForm.addEventListener("submit", async (e) => {
 deleteItemBtn.addEventListener("click", () => {
   const id = itemIdInput.value;
   if (!id) return;
+  const target = (catalog[activeTab] || []).find((m) => m.id === id);
+  const label = target ? `«${target.title}»` : "эту карточку";
+  if (!confirm(`Удалить ${label}? Это действие нельзя отменить.`)) return;
+
   catalog[activeTab] = catalog[activeTab].filter((m) => m.id !== id);
+  clearPosterFailed(id);
   saveCatalog(catalog);
   renderActiveView();
   closeModal(itemModal);
@@ -732,13 +1016,17 @@ noteForm.addEventListener("submit", (e) => {
 deleteNoteBtn.addEventListener("click", () => {
   const id = noteIdInput.value;
   if (!id) return;
+  const target = notes.find((n) => n.id === id);
+  const label = target ? `«${target.title}»` : "эту заметку";
+  if (!confirm(`Удалить заметку ${label}? Это действие нельзя отменить.`)) return;
+
   notes = notes.filter((n) => n.id !== id);
   saveNotes(notes);
   renderActiveView();
   closeModal(noteModal);
 });
 
-// События профиля
+// События профиля и резервной копии
 [avatarBtn, profileName, profileBio].forEach((el) =>
   el.addEventListener("click", openProfileModal)
 );
@@ -761,14 +1049,32 @@ profileForm.addEventListener("submit", (e) => {
   closeModal(profileModal);
 });
 
+exportDataBtn.addEventListener("click", exportBackup);
+importDataBtn.addEventListener("click", () => importFileInput.click());
+importFileInput.addEventListener("change", async () => {
+  const file = importFileInput.files?.[0];
+  if (file) {
+    await importBackupFile(file);
+  }
+  importFileInput.value = "";
+});
+
 // Статистика и закрытие модалок
 [document.getElementById("openStatsBtn"), document.getElementById("quickStatsMore")].forEach(
   (btn) =>
     btn.addEventListener("click", () => {
+      statsViewMode = "current";
       renderDetailedStats();
       openModal(statsModal);
     })
 );
+
+statsTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-stats-mode]");
+  if (!btn) return;
+  statsViewMode = btn.dataset.statsMode;
+  renderDetailedStats();
+});
 
 document.querySelectorAll("[data-close]").forEach((btn) => {
   btn.addEventListener("click", () => closeModal(document.getElementById(btn.dataset.close)));
