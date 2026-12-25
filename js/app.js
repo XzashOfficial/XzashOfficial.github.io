@@ -1,16 +1,44 @@
-let catalog = loadCatalog();
-let notes = loadNotes();
-let profile = loadProfile();
+let currentUser = null;
+let currentUserProfile = null;
+let viewedProfile = null;
+let isOwner = false;
+
+let catalog = createEmptyCatalog();
+let notes = [];
 let failedPosters = loadFailedPosters();
 
 let activeTab = "movies";
 let activeStatusFilter = "all";
 let statsViewMode = "current";
+let authMode = "login";
+let activeViewItem = null;
+let activeViewNote = null;
 const inFlightPosterIds = new Set();
+
+// Верхняя панель и экраны
+const myProfileBtn = document.getElementById("myProfileBtn");
+const shareProfileBtn = document.getElementById("shareProfileBtn");
+const openStatsBtn = document.getElementById("openStatsBtn");
+const openAuthBtn = document.getElementById("openAuthBtn");
+const logoutBtn = document.getElementById("logoutBtn");
+
+const statusView = document.getElementById("statusView");
+const statusViewIcon = document.getElementById("statusViewIcon");
+const statusViewTitle = document.getElementById("statusViewTitle");
+const statusViewText = document.getElementById("statusViewText");
+const statusViewActions = document.getElementById("statusViewActions");
+const profileApp = document.getElementById("profileApp");
+
+// Миграция локальных данных
+const migrationBanner = document.getElementById("migrationBanner");
+const migrationSubtext = document.getElementById("migrationSubtext");
+const migrateLocalBtn = document.getElementById("migrateLocalBtn");
+const dismissMigrationBtn = document.getElementById("dismissMigrationBtn");
 
 // Элементы профиля и статистики
 const avatarBtn = document.getElementById("avatarBtn");
 const profileName = document.getElementById("profileName");
+const profileHandle = document.getElementById("profileHandle");
 const profileBio = document.getElementById("profileBio");
 const quickCount = document.getElementById("quickCount");
 const quickCountLabel = document.getElementById("quickCountLabel");
@@ -26,6 +54,8 @@ const notesSection = document.getElementById("notesSection");
 // Элементы каталога
 const itemsGrid = document.getElementById("itemsGrid");
 const emptyFilterState = document.getElementById("emptyFilterState");
+const emptyFilterTitle = document.getElementById("emptyFilterTitle");
+const emptyFilterText = document.getElementById("emptyFilterText");
 const searchInput = document.getElementById("searchInput");
 const genreFilter = document.getElementById("genreFilter");
 const sortSelect = document.getElementById("sortSelect");
@@ -34,10 +64,42 @@ const statusFilterBar = document.getElementById("statusFilterBar");
 
 // Элементы заметок
 const notesSearchInput = document.getElementById("notesSearchInput");
+const addNoteBtn = document.getElementById("addNoteBtn");
 const notesGrid = document.getElementById("notesGrid");
 const emptyNotesState = document.getElementById("emptyNotesState");
 
-// Модалка карточки каталога
+// Модалка авторизации
+const authModal = document.getElementById("authModal");
+const authModalTitle = document.getElementById("authModalTitle");
+const authTabs = document.getElementById("authTabs");
+const authForm = document.getElementById("authForm");
+const authUsernameInput = document.getElementById("authUsername");
+const authDisplayNameField = document.getElementById("authDisplayNameField");
+const authDisplayNameInput = document.getElementById("authDisplayName");
+const authPasswordInput = document.getElementById("authPassword");
+const authError = document.getElementById("authError");
+const authSubmitBtn = document.getElementById("authSubmitBtn");
+
+// Модалка просмотра карточки
+const itemViewModal = document.getElementById("itemViewModal");
+const viewItemCategory = document.getElementById("viewItemCategory");
+const viewItemPoster = document.getElementById("viewItemPoster");
+const viewItemTitle = document.getElementById("viewItemTitle");
+const viewItemMeta = document.getElementById("viewItemMeta");
+const viewItemRating = document.getElementById("viewItemRating");
+const viewItemStatus = document.getElementById("viewItemStatus");
+const viewItemReview = document.getElementById("viewItemReview");
+const viewItemEditBtn = document.getElementById("viewItemEditBtn");
+
+// Модалка просмотра заметки
+const noteViewModal = document.getElementById("noteViewModal");
+const viewNoteTitle = document.getElementById("viewNoteTitle");
+const viewNoteTag = document.getElementById("viewNoteTag");
+const viewNoteDate = document.getElementById("viewNoteDate");
+const viewNoteContent = document.getElementById("viewNoteContent");
+const viewNoteEditBtn = document.getElementById("viewNoteEditBtn");
+
+// Модалка редактирования карточки каталога
 const itemModal = document.getElementById("itemModal");
 const itemForm = document.getElementById("itemForm");
 const itemModalTitle = document.getElementById("itemModalTitle");
@@ -70,13 +132,15 @@ const noteTitleInput = document.getElementById("noteTitle");
 const noteTagInput = document.getElementById("noteTag");
 const noteContentInput = document.getElementById("noteContent");
 const deleteNoteBtn = document.getElementById("deleteNoteBtn");
+const saveNoteBtn = document.getElementById("saveNoteBtn");
 
-// Модалка профиля и резервной копии
+// Модалка профиля
 const profileModal = document.getElementById("profileModal");
 const profileForm = document.getElementById("profileForm");
 const inputAvatar = document.getElementById("inputAvatar");
 const inputName = document.getElementById("inputName");
 const inputBio = document.getElementById("inputBio");
+const saveProfileBtn = document.getElementById("saveProfileBtn");
 const exportDataBtn = document.getElementById("exportDataBtn");
 const importDataBtn = document.getElementById("importDataBtn");
 const importFileInput = document.getElementById("importFileInput");
@@ -120,6 +184,25 @@ function clearPosterFailed(id) {
   }
 }
 
+function getRequestedUsernameFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return normalizeUsername(params.get("u") || "");
+}
+
+function setUrlUsername(username, replace = false) {
+  const url = new URL(window.location.href);
+  if (username) {
+    url.searchParams.set("u", username);
+  } else {
+    url.searchParams.delete("u");
+  }
+  if (replace) {
+    history.replaceState({}, "", url);
+  } else {
+    history.pushState({}, "", url);
+  }
+}
+
 function getNextStatus(current) {
   const idx = STATUS_ORDER.indexOf(current);
   return STATUS_ORDER[(idx + 1) % STATUS_ORDER.length];
@@ -141,6 +224,63 @@ function formatRating(rating) {
   return !rating || Number(rating) === 0 ? "—" : rating;
 }
 
+function openModal(modalEl) {
+  modalEl.classList.remove("hidden");
+}
+
+function closeModal(modalEl) {
+  modalEl.classList.add("hidden");
+}
+
+function showStatusScreen(icon, title, text, buttonsHtml = "") {
+  profileApp.classList.add("hidden");
+  statusView.classList.remove("hidden");
+  statusViewIcon.textContent = icon;
+  statusViewTitle.textContent = title;
+  statusViewText.textContent = text;
+  statusViewActions.innerHTML = buttonsHtml;
+}
+
+function showProfileScreen() {
+  statusView.classList.add("hidden");
+  profileApp.classList.remove("hidden");
+}
+
+function updateTopBar() {
+  const hasViewed = Boolean(viewedProfile);
+  shareProfileBtn.classList.toggle("hidden", !hasViewed);
+  openStatsBtn.classList.toggle("hidden", !hasViewed);
+
+  if (currentUser && currentUserProfile) {
+    openAuthBtn.classList.add("hidden");
+    logoutBtn.classList.remove("hidden");
+    logoutBtn.textContent = `Выйти (@${currentUserProfile.username})`;
+    myProfileBtn.classList.toggle("hidden", isOwner);
+  } else {
+    openAuthBtn.classList.remove("hidden");
+    logoutBtn.classList.add("hidden");
+    myProfileBtn.classList.add("hidden");
+  }
+}
+
+function updateMigrationBanner() {
+  if (!isOwner) {
+    migrationBanner.classList.add("hidden");
+    return;
+  }
+
+  const dismissed = localStorage.getItem(STORAGE_KEYS.migrationDismissed) === "1";
+  const localData = readLocalBrowserData();
+  const cloudTotal = getAllMediaItems().length + notes.length;
+
+  if (!dismissed && localData && cloudTotal === 0) {
+    migrationSubtext.textContent = `Найдено записей: ${localData.totalItems}. Можно загрузить их в твой облачный профиль в один клик.`;
+    migrationBanner.classList.remove("hidden");
+  } else {
+    migrationBanner.classList.add("hidden");
+  }
+}
+
 function updateModalStatusUI(status) {
   modalCurrentStatus = STATUS_ORDER.includes(status) ? status : "none";
   itemStatusBtn.className = `status-cycle-btn status-${modalCurrentStatus} modal-status-btn`;
@@ -158,9 +298,25 @@ function updatePosterPreview(url) {
 }
 
 function renderProfile() {
-  avatarBtn.textContent = profile.avatar || "🎬";
-  profileName.textContent = profile.name || "XzashOfficial";
-  profileBio.textContent = profile.bio || "Нажми, чтобы добавить описание";
+  if (!viewedProfile) return;
+
+  document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Профиль`;
+  avatarBtn.textContent = viewedProfile.avatar || "🎬";
+  profileName.textContent = viewedProfile.name || viewedProfile.username;
+  profileHandle.textContent = `@${viewedProfile.username}`;
+  profileBio.textContent =
+    viewedProfile.bio || (isOwner ? "Нажми, чтобы добавить описание" : "");
+
+  [avatarBtn, profileName, profileBio].forEach((el) => {
+    el.classList.toggle("readonly", !isOwner);
+    el.title = isOwner ? "Нажми, чтобы настроить профиль" : "";
+  });
+
+  addItemBtn.classList.toggle("hidden", !isOwner);
+  addNoteBtn.classList.toggle("hidden", !isOwner);
+
+  updateTopBar();
+  updateMigrationBanner();
 }
 
 function getAllMediaItems() {
@@ -260,7 +416,6 @@ function renderCatalog() {
     return matchesQuery && matchesGenre && matchesStatus;
   });
 
-  // Карточки без оценки (0) всегда уходят в конец при сортировке по рейтингу
   filtered.sort((a, b) => {
     if (sortMode === "rating-desc" || sortMode === "rating-asc") {
       const ra = Number(a.rating) || 0;
@@ -276,6 +431,15 @@ function renderCatalog() {
 
   if (!filtered.length) {
     itemsGrid.innerHTML = "";
+    if (!list.length) {
+      emptyFilterTitle.textContent = `В разделе «${cfg.name}» пока пусто`;
+      emptyFilterText.textContent = isOwner
+        ? "Нажми кнопку «+ Добавить», чтобы создать первую запись."
+        : "Пользователь ещё не добавил записи в этот раздел.";
+    } else {
+      emptyFilterTitle.textContent = "Ничего не найдено";
+      emptyFilterText.textContent = "Попробуй изменить запрос или сбросить фильтры.";
+    }
     emptyFilterState.classList.remove("hidden");
     return;
   }
@@ -286,6 +450,20 @@ function renderCatalog() {
       const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
       const hasPoster = isSafeUrl(item.poster);
       const isLoadingPoster = !hasPoster && !hasPosterAttemptFailed(item);
+      const statusHtml = isOwner
+        ? `<button
+            type="button"
+            class="status-cycle-btn status-${status}"
+            data-status-toggle="${escapeHtml(item.id)}"
+            title="Нажми, чтобы сменить статус"
+          >
+            <span class="status-dot"></span>
+            <span>${escapeHtml(getStatusLabel(activeTab, status))}</span>
+          </button>`
+        : `<span class="status-badge status-${status}">
+            <span class="status-dot"></span>
+            <span>${escapeHtml(getStatusLabel(activeTab, status))}</span>
+          </span>`;
 
       return `
       <article class="media-card" data-id="${escapeHtml(item.id)}">
@@ -305,24 +483,13 @@ function renderCatalog() {
             <span class="rating-badge ${getRatingClass(item.rating)}">${formatRating(item.rating)}</span>
           </div>
           ${item.review ? `<p class="card-review">${escapeHtml(item.review)}</p>` : ""}
-          <div class="card-footer">
-            <button
-              type="button"
-              class="status-cycle-btn status-${status}"
-              data-status-toggle="${escapeHtml(item.id)}"
-              title="Нажми, чтобы сменить статус"
-            >
-              <span class="status-dot"></span>
-              <span>${escapeHtml(getStatusLabel(activeTab, status))}</span>
-            </button>
-          </div>
+          <div class="card-footer">${statusHtml}</div>
         </div>
       </article>
       `;
     })
     .join("");
 
-  // Защита от битых картинок
   itemsGrid.querySelectorAll(".poster-img").forEach((img) => {
     img.addEventListener("error", () => {
       const wrap = img.parentElement;
@@ -353,7 +520,10 @@ async function hydrateMissingPosters(category, items) {
     if (posterUrl) {
       item.poster = posterUrl;
       clearPosterFailed(item.id);
-      saveCatalog(catalog);
+      // Сохраняем найденный постер в Supabase только если это наш профиль
+      if (isOwner) {
+        dbUpdateMediaItem(item.id, { poster: posterUrl }).catch(() => {});
+      }
     } else {
       markPosterFailed(item.id, item.title);
     }
@@ -679,15 +849,53 @@ function renderDetailedStats() {
   }
 }
 
-function openModal(modalEl) {
-  modalEl.classList.remove("hidden");
+// --- Окна просмотра карточек и заметок ---
+function openItemViewModal(item) {
+  activeViewItem = item;
+  const cfg = CATEGORY_CONFIG[activeTab];
+  const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
+
+  viewItemCategory.textContent = `${cfg.icon} ${cfg.name}`;
+  viewItemTitle.textContent = item.title;
+  viewItemMeta.textContent = `${item.year} · ${item.genre}`;
+  viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
+  viewItemRating.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Без оценки";
+
+  viewItemStatus.className = `status-badge status-${status}`;
+  viewItemStatus.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, status))}</span>`;
+
+  viewItemReview.textContent = item.review || "Отзыв пока не добавлен.";
+  viewItemEditBtn.classList.toggle("hidden", !isOwner);
+
+  if (isSafeUrl(item.poster)) {
+    viewItemPoster.innerHTML = `<img src="${escapeHtml(item.poster)}" alt="${escapeHtml(item.title)}" />`;
+  } else {
+    viewItemPoster.innerHTML = `<span class="poster-fallback">${cfg.icon}</span>`;
+  }
+
+  openModal(itemViewModal);
 }
 
-function closeModal(modalEl) {
-  modalEl.classList.add("hidden");
+function openNoteViewModal(note) {
+  activeViewNote = note;
+  viewNoteTitle.textContent = note.title;
+  viewNoteDate.textContent = note.date || "";
+  viewNoteContent.textContent = note.content || "";
+
+  if (note.tag) {
+    viewNoteTag.textContent = note.tag;
+    viewNoteTag.classList.remove("hidden");
+  } else {
+    viewNoteTag.classList.add("hidden");
+  }
+
+  viewNoteEditBtn.classList.toggle("hidden", !isOwner);
+  openModal(noteViewModal);
 }
 
+// --- Модалки редактирования (только для владельца) ---
 function openItemModal(item = null) {
+  if (!isOwner) return;
   const cfg = CATEGORY_CONFIG[activeTab];
   itemTitleInput.placeholder = cfg.titlePlaceholder;
   itemGenreLabel.textContent = cfg.genreLabel;
@@ -722,6 +930,7 @@ function openItemModal(item = null) {
 }
 
 function openNoteModal(note = null) {
+  if (!isOwner) return;
   if (note) {
     noteModalTitle.textContent = "Редактировать заметку";
     noteIdInput.value = note.id;
@@ -739,18 +948,133 @@ function openNoteModal(note = null) {
 }
 
 function openProfileModal() {
-  inputAvatar.value = profile.avatar;
-  inputName.value = profile.name;
-  inputBio.value = profile.bio;
+  if (!isOwner || !viewedProfile) return;
+  inputAvatar.value = viewedProfile.avatar;
+  inputName.value = viewedProfile.name;
+  inputBio.value = viewedProfile.bio;
   openModal(profileModal);
 }
 
-// Экспорт данных в JSON
+// --- Авторизация ---
+function setAuthMode(mode) {
+  authMode = mode;
+  authError.classList.add("hidden");
+  authTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.authMode === mode);
+  });
+
+  if (mode === "register") {
+    authModalTitle.textContent = "Создать профиль";
+    authDisplayNameField.classList.remove("hidden");
+    authPasswordInput.autocomplete = "new-password";
+    authSubmitBtn.textContent = "Зарегистрироваться";
+  } else {
+    authModalTitle.textContent = "Вход в профиль";
+    authDisplayNameField.classList.add("hidden");
+    authPasswordInput.autocomplete = "current-password";
+    authSubmitBtn.textContent = "Войти";
+  }
+}
+
+function openAuthModal(mode = "login") {
+  authForm.reset();
+  setAuthMode(mode);
+  openModal(authModal);
+  setTimeout(() => authUsernameInput.focus(), 50);
+}
+
+// --- Загрузка профиля из Supabase ---
+async function loadProfileView(targetUsername = "") {
+  showStatusScreen("⏳", "Загрузка профиля...", "Подключаемся к облачной базе.");
+
+  try {
+    let loadedProfile = null;
+    const requested = normalizeUsername(targetUsername);
+
+    if (requested) {
+      loadedProfile = await dbGetProfileByUsername(requested);
+      if (!loadedProfile) {
+        viewedProfile = null;
+        isOwner = false;
+        updateTopBar();
+        showStatusScreen(
+          "🔎",
+          `Профиль @${requested} не найден`,
+          "Проверь ссылку или создай свой собственный медиа-профиль.",
+          `
+            <button type="button" class="btn-primary" id="statusRegisterBtn">Создать аккаунт</button>
+            <button type="button" class="btn-secondary" id="statusHomeBtn">На главную</button>
+          `
+        );
+        return;
+      }
+    } else if (currentUserProfile) {
+      loadedProfile = currentUserProfile;
+    } else {
+      loadedProfile = await dbGetProfileByUsername(DEFAULT_FEATURED_USERNAME);
+      if (!loadedProfile) {
+        viewedProfile = null;
+        isOwner = false;
+        updateTopBar();
+        showStatusScreen(
+          "🎬",
+          "Добро пожаловать!",
+          `Зарегистрируй первый профиль (например, @${DEFAULT_FEATURED_USERNAME}), чтобы запустить свой облачный медиа-дневник.`,
+          `
+            <button type="button" class="btn-primary" id="statusRegisterBtn">Создать профиль</button>
+            <button type="button" class="btn-secondary" id="statusLoginBtn">Войти</button>
+          `
+        );
+        return;
+      }
+    }
+
+    const userData = await dbLoadUserData(loadedProfile.id);
+    viewedProfile = loadedProfile;
+    isOwner = Boolean(currentUser && currentUser.id === loadedProfile.id);
+    catalog = userData.catalog;
+    notes = userData.notes;
+
+    showProfileScreen();
+    renderProfile();
+    renderActiveView();
+  } catch (err) {
+    console.error(err);
+    viewedProfile = null;
+    isOwner = false;
+    updateTopBar();
+    showStatusScreen(
+      "⚠️",
+      "Ошибка подключения к базе",
+      err?.message || "Не удалось загрузить данные из Supabase. Попробуй обновить страницу.",
+      `<button type="button" class="btn-primary" id="statusRetryBtn">Повторить</button>`
+    );
+  }
+}
+
+async function initApp() {
+  try {
+    currentUser = await authGetCurrentUser();
+    if (currentUser) {
+      currentUserProfile = await dbGetProfileById(currentUser.id);
+    }
+  } catch {
+    currentUser = null;
+    currentUserProfile = null;
+  }
+
+  updateTopBar();
+  const urlUser = getRequestedUsernameFromUrl();
+  await loadProfileView(urlUser);
+}
+
+// --- Экспорт и импорт JSON ---
 function exportBackup() {
+  if (!viewedProfile) return;
   const payload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
-    profile,
+    profile: viewedProfile,
     catalog,
     notes,
   };
@@ -760,13 +1084,13 @@ function exportBackup() {
 
   const link = document.createElement("a");
   link.href = url;
-  link.download = `xzash-backup-${dateStamp}.json`;
+  link.download = `${viewedProfile.username}-backup-${dateStamp}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }
 
-// Импорт данных из JSON
 async function importBackupFile(file) {
+  if (!isOwner || !currentUser) return;
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
@@ -776,46 +1100,137 @@ async function importBackupFile(file) {
       return;
     }
 
-    if (!confirm("Импорт заменит текущие данные профиля, каталога и заметок. Продолжить?")) {
+    if (!confirm("Импорт заменит все текущие записи в твоём облачном профиле. Продолжить?")) {
       return;
     }
 
-    if (parsed.profile && typeof parsed.profile === "object") {
-      profile = {
-        avatar: String(parsed.profile.avatar || DEFAULT_PROFILE.avatar),
-        name: String(parsed.profile.name || DEFAULT_PROFILE.name),
-        bio: String(parsed.profile.bio || ""),
-      };
-      saveProfile(profile);
-    }
+    importDataBtn.disabled = true;
+    importDataBtn.textContent = "Загружаю...";
+    await dbReplaceAllUserData(currentUser.id, parsed);
+    currentUserProfile = await dbGetProfileById(currentUser.id);
+    await loadProfileView(currentUserProfile.username);
 
-    if (parsed.catalog && typeof parsed.catalog === "object") {
-      const base = cloneDefaultCatalog();
-      catalog = {
-        movies: Array.isArray(parsed.catalog.movies) ? parsed.catalog.movies : base.movies,
-        series: Array.isArray(parsed.catalog.series) ? parsed.catalog.series : base.series,
-        games: Array.isArray(parsed.catalog.games) ? parsed.catalog.games : base.games,
-        books: Array.isArray(parsed.catalog.books) ? parsed.catalog.books : base.books,
-      };
-      saveCatalog(catalog);
-    }
-
-    if (Array.isArray(parsed.notes)) {
-      notes = parsed.notes;
-      saveNotes(notes);
-    }
-
-    failedPosters = {};
-    saveFailedPosters(failedPosters);
-
-    renderProfile();
-    renderActiveView();
     closeModal(profileModal);
-    alert("Резервная копия успешно восстановлена!");
-  } catch {
-    alert("Не удалось прочитать файл — проверь, что это корректный JSON.");
+    alert("Данные успешно загружены в облако!");
+  } catch (err) {
+    alert(err?.message || "Не удалось импортировать файл.");
+  } finally {
+    importDataBtn.disabled = false;
+    importDataBtn.textContent = "⬆️ Импорт JSON";
   }
 }
+
+// --- Обработчики событий ---
+statusViewActions.addEventListener("click", (e) => {
+  if (e.target.id === "statusRegisterBtn") openAuthModal("register");
+  if (e.target.id === "statusLoginBtn") openAuthModal("login");
+  if (e.target.id === "statusRetryBtn") loadProfileView(getRequestedUsernameFromUrl());
+  if (e.target.id === "statusHomeBtn") {
+    setUrlUsername("");
+    loadProfileView("");
+  }
+});
+
+openAuthBtn.addEventListener("click", () => openAuthModal("login"));
+
+myProfileBtn.addEventListener("click", () => {
+  if (!currentUserProfile) return;
+  setUrlUsername(currentUserProfile.username);
+  loadProfileView(currentUserProfile.username);
+});
+
+shareProfileBtn.addEventListener("click", async () => {
+  if (!viewedProfile) return;
+  const shareUrl = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(viewedProfile.username)}`;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    const oldText = shareProfileBtn.textContent;
+    shareProfileBtn.textContent = "✓ Ссылка скопирована";
+    setTimeout(() => {
+      shareProfileBtn.textContent = oldText;
+    }, 1800);
+  } catch {
+    prompt("Скопируй ссылку на профиль:", shareUrl);
+  }
+});
+
+logoutBtn.addEventListener("click", async () => {
+  try {
+    await authSignOut();
+    currentUser = null;
+    currentUserProfile = null;
+    isOwner = false;
+    if (viewedProfile) {
+      renderProfile();
+      renderActiveView();
+    } else {
+      await loadProfileView("");
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+authTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-auth-mode]");
+  if (!btn) return;
+  setAuthMode(btn.dataset.authMode);
+});
+
+authForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  authError.classList.add("hidden");
+  authSubmitBtn.disabled = true;
+  authSubmitBtn.textContent = authMode === "register" ? "Создаю профиль..." : "Вхожу...";
+
+  try {
+    const username = authUsernameInput.value;
+    const password = authPasswordInput.value;
+
+    const result =
+      authMode === "register"
+        ? await authSignUp(username, password, authDisplayNameInput.value)
+        : await authSignIn(username, password);
+
+    currentUser = result.user;
+    currentUserProfile = await dbGetProfileById(currentUser.id);
+    closeModal(authModal);
+
+    setUrlUsername(currentUserProfile.username);
+    await loadProfileView(currentUserProfile.username);
+  } catch (err) {
+    authError.textContent = err.message;
+    authError.classList.remove("hidden");
+  } finally {
+    authSubmitBtn.disabled = false;
+    authSubmitBtn.textContent = authMode === "register" ? "Зарегистрироваться" : "Войти";
+  }
+});
+
+// Перенос локальных записей из браузера в облако
+migrateLocalBtn.addEventListener("click", async () => {
+  const localData = readLocalBrowserData();
+  if (!localData || !isOwner || !currentUser) return;
+
+  migrateLocalBtn.disabled = true;
+  migrateLocalBtn.textContent = "Переношу...";
+  try {
+    await dbReplaceAllUserData(currentUser.id, localData);
+    localStorage.setItem(STORAGE_KEYS.migrationDismissed, "1");
+    currentUserProfile = await dbGetProfileById(currentUser.id);
+    await loadProfileView(currentUserProfile.username);
+  } catch (err) {
+    alert(err?.message || "Не удалось перенести данные.");
+  } finally {
+    migrateLocalBtn.disabled = false;
+    migrateLocalBtn.textContent = "☁️ Перенести";
+  }
+});
+
+dismissMigrationBtn.addEventListener("click", () => {
+  localStorage.setItem(STORAGE_KEYS.migrationDismissed, "1");
+  migrationBanner.classList.add("hidden");
+});
 
 // Переключение вкладок
 document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -830,7 +1245,6 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
   });
 });
 
-// Фильтр по статусу
 statusFilterBar.addEventListener("click", (e) => {
   const pill = e.target.closest("[data-status-filter]");
   if (!pill) return;
@@ -839,52 +1253,64 @@ statusFilterBar.addEventListener("click", (e) => {
   renderCatalog();
 });
 
-// События каталога
 searchInput.addEventListener("input", renderCatalog);
 genreFilter.addEventListener("change", renderCatalog);
 sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
 
-// Клик по карточке ИЛИ по кнопке смены статуса в 1 клик
-itemsGrid.addEventListener("click", (e) => {
+// Клик по карточке (просмотр) или смена статуса в 1 клик (только владелец)
+itemsGrid.addEventListener("click", async (e) => {
   const statusBtn = e.target.closest("[data-status-toggle]");
-  if (statusBtn) {
+  if (statusBtn && isOwner) {
     e.stopPropagation();
     const id = statusBtn.dataset.statusToggle;
     const list = catalog[activeTab];
     const item = list.find((entry) => entry.id === id);
     if (!item) return;
 
-    const next = getNextStatus(item.status || "none");
-    item.status = next;
-    saveCatalog(catalog);
+    const prevStatus = item.status || "none";
+    const nextStatus = getNextStatus(prevStatus);
+    item.status = nextStatus;
     renderQuickStats();
 
     if (activeStatusFilter !== "all") {
       renderCatalog();
-      return;
+    } else {
+      statusBtn.className = `status-cycle-btn status-${nextStatus} pop`;
+      statusBtn.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, nextStatus))}</span>`;
+      setTimeout(() => statusBtn.classList.remove("pop"), 220);
     }
 
-    statusBtn.className = `status-cycle-btn status-${next} pop`;
-    statusBtn.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, next))}</span>`;
-    setTimeout(() => statusBtn.classList.remove("pop"), 220);
+    try {
+      await dbUpdateMediaItem(item.id, { status: nextStatus });
+    } catch {
+      item.status = prevStatus;
+      renderQuickStats();
+      renderCatalog();
+      alert("Не удалось сохранить статус в облаке.");
+    }
     return;
   }
 
   const card = e.target.closest(".media-card");
   if (!card) return;
   const found = (catalog[activeTab] || []).find((m) => m.id === card.dataset.id);
-  if (found) openItemModal(found);
+  if (found) openItemViewModal(found);
 });
 
-// Циклическая кнопка статуса внутри модалки
+viewItemEditBtn.addEventListener("click", () => {
+  if (!isOwner || !activeViewItem) return;
+  const item = activeViewItem;
+  closeModal(itemViewModal);
+  openItemModal(item);
+});
+
 itemStatusBtn.addEventListener("click", () => {
   updateModalStatusUI(getNextStatus(modalCurrentStatus));
   itemStatusBtn.classList.add("pop");
   setTimeout(() => itemStatusBtn.classList.remove("pop"), 220);
 });
 
-// Ручной запуск поиска постера в модалке
 findPosterBtn.addEventListener("click", async () => {
   const title = itemTitleInput.value.trim();
   if (!title) {
@@ -921,109 +1347,138 @@ itemRatingInput.addEventListener("input", () => {
 
 itemForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!isOwner || !currentUser) return;
+
   const id = itemIdInput.value;
-  const finalId = id || `${activeTab[0]}_${Date.now()}`;
   const title = itemTitleInput.value.trim();
   let poster = itemPosterInput.value.trim();
 
   saveItemBtn.disabled = true;
   saveItemBtn.textContent = "Сохраняю...";
 
-  if (!poster && title) {
-    poster = await findPosterOnline(activeTab, title);
-    if (!poster) {
-      markPosterFailed(finalId, title);
-    } else {
-      clearPosterFailed(finalId);
+  try {
+    if (!poster && title) {
+      poster = await findPosterOnline(activeTab, title);
     }
-  } else if (poster) {
-    clearPosterFailed(finalId);
+
+    const payload = {
+      title,
+      year: Number(itemYearInput.value),
+      genre: itemGenreInput.value.trim(),
+      rating: Number(itemRatingInput.value),
+      status: modalCurrentStatus,
+      poster,
+      review: itemReviewInput.value.trim(),
+    };
+
+    if (id) {
+      const updated = await dbUpdateMediaItem(id, payload);
+      catalog[activeTab] = catalog[activeTab].map((m) => (m.id === id ? updated : m));
+      if (poster) clearPosterFailed(id);
+      else markPosterFailed(id, title);
+    } else {
+      const created = await dbCreateMediaItem(currentUser.id, activeTab, payload);
+      catalog[activeTab].unshift(created);
+      if (!poster) markPosterFailed(created.id, title);
+    }
+
+    updateMigrationBanner();
+    renderActiveView();
+    closeModal(itemModal);
+  } catch (err) {
+    alert(err?.message || "Не удалось сохранить запись.");
+  } finally {
+    saveItemBtn.disabled = false;
+    saveItemBtn.textContent = "Сохранить";
   }
-
-  saveItemBtn.disabled = false;
-  saveItemBtn.textContent = "Сохранить";
-
-  const itemData = {
-    id: finalId,
-    title,
-    year: Number(itemYearInput.value),
-    genre: itemGenreInput.value.trim(),
-    rating: Number(itemRatingInput.value),
-    status: modalCurrentStatus,
-    poster,
-    review: itemReviewInput.value.trim(),
-  };
-
-  if (id) {
-    catalog[activeTab] = catalog[activeTab].map((m) => (m.id === id ? itemData : m));
-  } else {
-    catalog[activeTab].unshift(itemData);
-  }
-
-  saveCatalog(catalog);
-  renderActiveView();
-  closeModal(itemModal);
 });
 
-deleteItemBtn.addEventListener("click", () => {
+deleteItemBtn.addEventListener("click", async () => {
   const id = itemIdInput.value;
-  if (!id) return;
+  if (!id || !isOwner) return;
   const target = (catalog[activeTab] || []).find((m) => m.id === id);
   const label = target ? `«${target.title}»` : "эту карточку";
   if (!confirm(`Удалить ${label}? Это действие нельзя отменить.`)) return;
 
-  catalog[activeTab] = catalog[activeTab].filter((m) => m.id !== id);
-  clearPosterFailed(id);
-  saveCatalog(catalog);
-  renderActiveView();
-  closeModal(itemModal);
+  try {
+    await dbDeleteMediaItem(id);
+    catalog[activeTab] = catalog[activeTab].filter((m) => m.id !== id);
+    clearPosterFailed(id);
+    renderActiveView();
+    closeModal(itemModal);
+  } catch (err) {
+    alert(err?.message || "Не удалось удалить запись.");
+  }
 });
 
 // События заметок
 notesSearchInput.addEventListener("input", renderNotes);
-document.getElementById("addNoteBtn").addEventListener("click", () => openNoteModal());
+addNoteBtn.addEventListener("click", () => openNoteModal());
 
 notesGrid.addEventListener("click", (e) => {
   const card = e.target.closest(".note-card");
   if (!card) return;
   const found = notes.find((n) => n.id === card.dataset.noteId);
-  if (found) openNoteModal(found);
+  if (found) openNoteViewModal(found);
 });
 
-noteForm.addEventListener("submit", (e) => {
+viewNoteEditBtn.addEventListener("click", () => {
+  if (!isOwner || !activeViewNote) return;
+  const note = activeViewNote;
+  closeModal(noteViewModal);
+  openNoteModal(note);
+});
+
+noteForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!isOwner || !currentUser) return;
+
   const id = noteIdInput.value;
-  const nowStr = new Date().toLocaleDateString("ru-RU");
-  const noteData = {
-    id: id || `n_${Date.now()}`,
+  const notePayload = {
     title: noteTitleInput.value.trim(),
     tag: noteTagInput.value.trim(),
     content: noteContentInput.value.trim(),
-    date: nowStr,
+    date: new Date().toLocaleDateString("ru-RU"),
   };
 
-  if (id) {
-    notes = notes.map((n) => (n.id === id ? noteData : n));
-  } else {
-    notes.unshift(noteData);
-  }
+  saveNoteBtn.disabled = true;
+  saveNoteBtn.textContent = "Сохраняю...";
 
-  saveNotes(notes);
-  renderActiveView();
-  closeModal(noteModal);
+  try {
+    if (id) {
+      const updated = await dbUpdateNote(id, notePayload);
+      notes = notes.map((n) => (n.id === id ? updated : n));
+    } else {
+      const created = await dbCreateNote(currentUser.id, notePayload);
+      notes.unshift(created);
+    }
+
+    updateMigrationBanner();
+    renderActiveView();
+    closeModal(noteModal);
+  } catch (err) {
+    alert(err?.message || "Не удалось сохранить заметку.");
+  } finally {
+    saveNoteBtn.disabled = false;
+    saveNoteBtn.textContent = "Сохранить";
+  }
 });
 
-deleteNoteBtn.addEventListener("click", () => {
+deleteNoteBtn.addEventListener("click", async () => {
   const id = noteIdInput.value;
-  if (!id) return;
+  if (!id || !isOwner) return;
   const target = notes.find((n) => n.id === id);
   const label = target ? `«${target.title}»` : "эту заметку";
   if (!confirm(`Удалить заметку ${label}? Это действие нельзя отменить.`)) return;
 
-  notes = notes.filter((n) => n.id !== id);
-  saveNotes(notes);
-  renderActiveView();
-  closeModal(noteModal);
+  try {
+    await dbDeleteNote(id);
+    notes = notes.filter((n) => n.id !== id);
+    renderActiveView();
+    closeModal(noteModal);
+  } catch (err) {
+    alert(err?.message || "Не удалось удалить заметку.");
+  }
 });
 
 // События профиля и резервной копии
@@ -1037,16 +1492,29 @@ document.getElementById("emojiPresets").addEventListener("click", (e) => {
   }
 });
 
-profileForm.addEventListener("submit", (e) => {
+profileForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  profile = {
-    avatar: inputAvatar.value.trim() || "🎬",
-    name: inputName.value.trim() || "XzashOfficial",
-    bio: inputBio.value.trim(),
-  };
-  saveProfile(profile);
-  renderProfile();
-  closeModal(profileModal);
+  if (!isOwner || !currentUser) return;
+
+  saveProfileBtn.disabled = true;
+  saveProfileBtn.textContent = "Сохраняю...";
+
+  try {
+    const updated = await dbUpdateProfile(currentUser.id, {
+      avatar: inputAvatar.value.trim() || "🎬",
+      name: inputName.value.trim() || viewedProfile.username,
+      bio: inputBio.value.trim(),
+    });
+    viewedProfile = updated;
+    currentUserProfile = updated;
+    renderProfile();
+    closeModal(profileModal);
+  } catch (err) {
+    alert(err?.message || "Не удалось обновить профиль.");
+  } finally {
+    saveProfileBtn.disabled = false;
+    saveProfileBtn.textContent = "Сохранить";
+  }
 });
 
 exportDataBtn.addEventListener("click", exportBackup);
@@ -1060,13 +1528,12 @@ importFileInput.addEventListener("change", async () => {
 });
 
 // Статистика и закрытие модалок
-[document.getElementById("openStatsBtn"), document.getElementById("quickStatsMore")].forEach(
-  (btn) =>
-    btn.addEventListener("click", () => {
-      statsViewMode = "current";
-      renderDetailedStats();
-      openModal(statsModal);
-    })
+[openStatsBtn, document.getElementById("quickStatsMore")].forEach((btn) =>
+  btn.addEventListener("click", () => {
+    statsViewMode = "current";
+    renderDetailedStats();
+    openModal(statsModal);
+  })
 );
 
 statsTabs.addEventListener("click", (e) => {
@@ -1088,10 +1555,15 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    [itemModal, noteModal, profileModal, statsModal].forEach(closeModal);
+    [authModal, itemViewModal, noteViewModal, itemModal, noteModal, profileModal, statsModal].forEach(
+      closeModal
+    );
   }
 });
 
-// Первый запуск
-renderProfile();
-renderActiveView();
+window.addEventListener("popstate", () => {
+  loadProfileView(getRequestedUsernameFromUrl());
+});
+
+// Запуск приложения
+initApp();

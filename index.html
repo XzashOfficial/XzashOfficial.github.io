@@ -7,13 +7,11 @@
   <meta name="description" content="Личный каталог фильмов, сериалов, игр, книг и честных оценок." />
   <meta name="theme-color" content="#0c0e14" />
 
-  <!-- Open Graph для красивого превью ссылки в Telegram и Discord -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="XzashOfficial — Личный медиа-каталог" />
   <meta property="og:description" content="Личный каталог фильмов, сериалов, игр, книг и честных оценок." />
   <meta property="og:url" content="https://xzashofficial.github.io/" />
 
-  <!-- Встроенная фавиконка во вкладке браузера -->
   <link
     rel="icon"
     href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>"
@@ -21,19 +19,58 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <button class="top-stats-btn" id="openStatsBtn" title="Подробная статистика">
-    📊 Статистика
-  </button>
+  <!-- Верхняя панель управления -->
+  <div class="top-bar">
+    <button class="top-pill-btn hidden" id="myProfileBtn" title="Вернуться в свой профиль">
+      🏠 Мой профиль
+    </button>
+    <button class="top-pill-btn hidden" id="shareProfileBtn" title="Скопировать ссылку на профиль">
+      🔗 Поделиться
+    </button>
+    <button class="top-pill-btn hidden" id="openStatsBtn" title="Подробная статистика">
+      📊 Статистика
+    </button>
+    <button class="top-pill-btn accent" id="openAuthBtn">
+      🔐 Войти
+    </button>
+    <button class="top-pill-btn hidden" id="logoutBtn" title="Выйти из аккаунта">
+      Выйти
+    </button>
+  </div>
 
-  <div class="container">
+  <!-- Экран загрузки / ошибки / приветствия -->
+  <div class="container hidden" id="statusView">
+    <div class="center-card">
+      <div class="empty-icon" id="statusViewIcon">⏳</div>
+      <h2 id="statusViewTitle">Загрузка профиля...</h2>
+      <p id="statusViewText">Подключаемся к облачной базе.</p>
+      <div class="center-card-actions" id="statusViewActions"></div>
+    </div>
+  </div>
+
+  <!-- Основной интерфейс профиля -->
+  <div class="container hidden" id="profileApp">
     <!-- Шапка профиля по центру -->
     <header class="profile-header">
-      <button class="avatar-btn" id="avatarBtn" title="Настроить профиль">🎬</button>
+      <button class="avatar-btn" id="avatarBtn">🎬</button>
       <div class="profile-identity">
-        <h1 class="profile-name" id="profileName" title="Нажми, чтобы изменить профиль">XzashOfficial</h1>
+        <h1 class="profile-name" id="profileName">XzashOfficial</h1>
+        <div class="profile-handle" id="profileHandle">@xzashofficial</div>
         <p class="profile-bio" id="profileBio">Личный каталог фильмов, игр, сериалов и честных оценок</p>
       </div>
     </header>
+
+    <!-- Предложение перенести локальные записи в облако (видит только владелец при наличии локальных данных) -->
+    <div class="migration-banner hidden" id="migrationBanner">
+      <div class="migration-text">
+        <strong>Найдены локальные записи в этом браузере</strong>
+        <span id="migrationSubtext">Можно перенести их в твой облачный аккаунт в один клик.</span>
+      </div>
+      <div class="migration-actions">
+        <button type="button" class="btn-primary" id="migrateLocalBtn">☁️ Перенести</button>
+        <button type="button" class="btn-secondary" id="dismissMigrationBtn">Скрыть</button>
+      </div>
+    </div>
 
     <!-- Краткая статистика по активному разделу -->
     <section class="quick-stats" aria-label="Краткая статистика">
@@ -43,7 +80,7 @@
       </div>
       <div class="stat-divider"></div>
       <div class="stat-pill">
-        <span class="stat-value" id="quickAvg">0.0</span>
+        <span class="stat-value" id="quickAvg">—</span>
         <span class="stat-label" id="quickAvgLabel">средняя</span>
       </div>
       <div class="stat-divider"></div>
@@ -82,18 +119,17 @@
           <option value="year-desc">Сначала новые</option>
           <option value="title-asc">По алфавиту</option>
         </select>
-        <button class="btn-primary" id="addItemBtn">+ Добавить</button>
+        <button class="btn-primary hidden" id="addItemBtn">+ Добавить</button>
       </div>
 
-      <!-- Фильтр по статусу -->
       <div class="status-filter-bar" id="statusFilterBar"></div>
 
       <div class="items-grid" id="itemsGrid"></div>
 
       <div class="empty-state hidden" id="emptyFilterState">
         <div class="empty-icon">🔍</div>
-        <h3>Ничего не найдено</h3>
-        <p>Попробуй изменить запрос или сбросить фильтры.</p>
+        <h3 id="emptyFilterTitle">Ничего не найдено</h3>
+        <p id="emptyFilterText">Попробуй изменить запрос или сбросить фильтры.</p>
       </div>
     </main>
 
@@ -106,7 +142,7 @@
           class="input search-input"
           placeholder="Поиск по заметкам и тегам..."
         />
-        <button class="btn-primary" id="addNoteBtn">+ Новая заметка</button>
+        <button class="btn-primary hidden" id="addNoteBtn">+ Новая заметка</button>
       </div>
 
       <div class="notes-grid" id="notesGrid"></div>
@@ -117,6 +153,114 @@
         <p>Записывай мысли, подборки или идеи для следующих просмотров.</p>
       </div>
     </section>
+  </div>
+
+  <!-- Модалка входа и регистрации (только никнейм и пароль) -->
+  <div class="modal-backdrop hidden" id="authModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="authModalTitle">Вход в профиль</h2>
+        <button class="modal-close" data-close="authModal">✕</button>
+      </div>
+
+      <div class="stats-tabs" id="authTabs">
+        <button type="button" class="stats-tab-btn active" data-auth-mode="login">Вход</button>
+        <button type="button" class="stats-tab-btn" data-auth-mode="register">Регистрация</button>
+      </div>
+
+      <form id="authForm" class="modal-form">
+        <label class="field">
+          <span>Никнейм (латиница, цифры и _)</span>
+          <input
+            type="text"
+            id="authUsername"
+            class="input"
+            required
+            minlength="3"
+            maxlength="24"
+            autocomplete="username"
+            placeholder="Например: xzashofficial"
+          />
+        </label>
+
+        <label class="field hidden" id="authDisplayNameField">
+          <span>Отображаемое имя (можно на русском, необязательно)</span>
+          <input
+            type="text"
+            id="authDisplayName"
+            class="input"
+            maxlength="40"
+            placeholder="Например: XzashOfficial"
+          />
+        </label>
+
+        <label class="field">
+          <span>Пароль (минимум 6 символов)</span>
+          <input
+            type="password"
+            id="authPassword"
+            class="input"
+            required
+            minlength="6"
+            autocomplete="current-password"
+            placeholder="••••••••"
+          />
+        </label>
+
+        <div class="form-error hidden" id="authError"></div>
+
+        <button type="submit" class="btn-primary full-width" id="authSubmitBtn">Войти</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модалка просмотра карточки (для гостей и владельца) -->
+  <div class="modal-backdrop hidden" id="itemViewModal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h2 id="viewItemCategory">🎬 Фильм</h2>
+        <button class="modal-close" data-close="itemViewModal">✕</button>
+      </div>
+      <div class="detail-layout">
+        <div class="detail-poster" id="viewItemPoster"></div>
+        <div class="detail-info">
+          <h3 class="detail-title" id="viewItemTitle"></h3>
+          <div class="detail-meta" id="viewItemMeta"></div>
+          <div class="detail-badges">
+            <span class="rating-badge" id="viewItemRating"></span>
+            <span class="status-badge" id="viewItemStatus"></span>
+          </div>
+          <p class="detail-review" id="viewItemReview"></p>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <div class="modal-actions-right">
+          <button type="button" class="btn-secondary" data-close="itemViewModal">Закрыть</button>
+          <button type="button" class="btn-primary hidden" id="viewItemEditBtn">✏️ Редактировать</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка просмотра заметки -->
+  <div class="modal-backdrop hidden" id="noteViewModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="viewNoteTitle">Заметка</h2>
+        <button class="modal-close" data-close="noteViewModal">✕</button>
+      </div>
+      <div class="note-view-meta">
+        <span class="note-tag hidden" id="viewNoteTag"></span>
+        <span class="note-date" id="viewNoteDate"></span>
+      </div>
+      <p class="detail-review" id="viewNoteContent"></p>
+      <div class="modal-actions">
+        <div class="modal-actions-right">
+          <button type="button" class="btn-secondary" data-close="noteViewModal">Закрыть</button>
+          <button type="button" class="btn-primary hidden" id="viewNoteEditBtn">✏️ Редактировать</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Модалка добавления / редактирования карточки каталога -->
@@ -211,7 +355,7 @@
           <button type="button" class="btn-danger hidden" id="deleteNoteBtn">Удалить</button>
           <div class="modal-actions-right">
             <button type="button" class="btn-secondary" data-close="noteModal">Отмена</button>
-            <button type="submit" class="btn-primary">Сохранить</button>
+            <button type="submit" class="btn-primary" id="saveNoteBtn">Сохранить</button>
           </div>
         </div>
       </form>
@@ -249,7 +393,7 @@
         <div class="modal-actions">
           <div class="modal-actions-right">
             <button type="button" class="btn-secondary" data-close="profileModal">Отмена</button>
-            <button type="submit" class="btn-primary">Сохранить</button>
+            <button type="submit" class="btn-primary" id="saveProfileBtn">Сохранить</button>
           </div>
         </div>
       </form>
@@ -284,8 +428,11 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/data.js"></script>
   <script src="js/posters.js"></script>
+  <script src="js/supabase.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
