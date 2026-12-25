@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Кинодневник — Профиль</title>
+  <title>XzashOfficial — Профиль</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -16,26 +16,26 @@
     <header class="profile-header">
       <button class="avatar-btn" id="avatarBtn" title="Настроить профиль">🎬</button>
       <div class="profile-identity">
-        <h1 class="profile-name" id="profileName" title="Нажми, чтобы изменить профиль">Киноман</h1>
-        <p class="profile-bio" id="profileBio">Личный каталог просмотренных фильмов и честных оценок</p>
+        <h1 class="profile-name" id="profileName" title="Нажми, чтобы изменить профиль">XzashOfficial</h1>
+        <p class="profile-bio" id="profileBio">Личный каталог фильмов, игр, сериалов и честных оценок</p>
       </div>
     </header>
 
-    <!-- Краткая статистика между профилем и разделами -->
+    <!-- Краткая статистика по активному разделу -->
     <section class="quick-stats" aria-label="Краткая статистика">
       <div class="stat-pill">
         <span class="stat-value" id="quickCount">0</span>
-        <span class="stat-label">фильмов</span>
+        <span class="stat-label" id="quickCountLabel">фильмов</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat-pill">
         <span class="stat-value" id="quickAvg">0.0</span>
-        <span class="stat-label">средняя</span>
+        <span class="stat-label" id="quickAvgLabel">средняя</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat-pill">
-        <span class="stat-value" id="quickTop">0</span>
-        <span class="stat-label">на 9–10</span>
+        <span class="stat-value" id="quickDone">0</span>
+        <span class="stat-label" id="quickDoneLabel">просмотрено</span>
       </div>
       <div class="stat-divider"></div>
       <button class="stat-more-btn" id="quickStatsMore">Подробнее →</button>
@@ -50,14 +50,14 @@
       <button class="tab-btn" data-tab="notes">📝 Заметки</button>
     </nav>
 
-    <!-- Раздел: Фильмы -->
-    <main class="tab-content active" id="tab-movies">
+    <!-- Универсальный раздел для Фильмов / Сериалов / Игр / Книг -->
+    <main id="catalogSection">
       <div class="toolbar">
         <input
           type="text"
           id="searchInput"
           class="input search-input"
-          placeholder="Поиск фильма или заметки..."
+          placeholder="Поиск по названию, жанру или отзыву..."
         />
         <select id="genreFilter" class="input select-input">
           <option value="all">Все жанры</option>
@@ -68,87 +68,135 @@
           <option value="year-desc">Сначала новые</option>
           <option value="title-asc">По алфавиту</option>
         </select>
-        <button class="btn-primary" id="addMovieBtn">+ Добавить фильм</button>
+        <button class="btn-primary" id="addItemBtn">+ Добавить</button>
       </div>
 
-      <div class="movies-grid" id="moviesGrid"></div>
+      <!-- Фильтр по статусу (кнопки, без списков) -->
+      <div class="status-filter-bar" id="statusFilterBar"></div>
+
+      <div class="items-grid" id="itemsGrid"></div>
 
       <div class="empty-state hidden" id="emptyFilterState">
         <div class="empty-icon">🔍</div>
         <h3>Ничего не найдено</h3>
-        <p>Попробуй изменить запрос или сбросить фильтр по жанру.</p>
+        <p>Попробуй изменить запрос или сбросить фильтры.</p>
       </div>
     </main>
 
-    <!-- Пустые разделы на будущее -->
-    <section class="tab-content" id="tab-series">
-      <div class="empty-state">
-        <div class="empty-icon">📺</div>
-        <h3>Раздел «Сериалы» пока пуст</h3>
-        <p>Здесь скоро появятся оценки просмотренных сериалов и сезонов.</p>
+    <!-- Раздел: Заметки -->
+    <section id="notesSection" class="hidden">
+      <div class="toolbar">
+        <input
+          type="text"
+          id="notesSearchInput"
+          class="input search-input"
+          placeholder="Поиск по заметкам и тегам..."
+        />
+        <button class="btn-primary" id="addNoteBtn">+ Новая заметка</button>
       </div>
-    </section>
 
-    <section class="tab-content" id="tab-games">
-      <div class="empty-state">
-        <div class="empty-icon">🎮</div>
-        <h3>Раздел «Игры» пока пуст</h3>
-        <p>Место для пройденных игр, впечатлений и личного топа.</p>
-      </div>
-    </section>
+      <div class="notes-grid" id="notesGrid"></div>
 
-    <section class="tab-content" id="tab-books">
-      <div class="empty-state">
-        <div class="empty-icon">📚</div>
-        <h3>Раздел «Книги» пока пуст</h3>
-        <p>Список прочитанных книг и короткие рецензии появятся позже.</p>
-      </div>
-    </section>
-
-    <section class="tab-content" id="tab-notes">
-      <div class="empty-state">
+      <div class="empty-state hidden" id="emptyNotesState">
         <div class="empty-icon">📝</div>
-        <h3>Раздел «Заметки» пока пуст</h3>
-        <p>Свободный блок для мыслей, подборок и планов на просмотр.</p>
+        <h3>Заметок пока нет</h3>
+        <p>Записывай мысли, подборки или идеи для следующих просмотров.</p>
       </div>
     </section>
   </div>
 
-  <!-- Модалка добавления / редактирования фильма -->
-  <div class="modal-backdrop hidden" id="movieModal">
+  <!-- Модалка добавления / редактирования карточки каталога -->
+  <div class="modal-backdrop hidden" id="itemModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="movieModalTitle">Добавить фильм</h2>
-        <button class="modal-close" data-close="movieModal">✕</button>
+        <h2 id="itemModalTitle">Добавить фильм</h2>
+        <button class="modal-close" data-close="itemModal">✕</button>
       </div>
-      <form id="movieForm" class="modal-form">
-        <input type="hidden" id="movieId" />
+      <form id="itemForm" class="modal-form">
+        <input type="hidden" id="itemId" />
+
         <label class="field">
-          <span>Название фильма</span>
-          <input type="text" id="movieTitle" class="input" required placeholder="Например: Начало" />
+          <span id="itemTitleLabel">Название</span>
+          <input type="text" id="itemTitle" class="input" required placeholder="Например: Начало" />
         </label>
+
         <div class="field-row">
           <label class="field">
             <span>Год</span>
-            <input type="number" id="movieYear" class="input" min="1900" max="2035" required placeholder="2010" />
+            <input type="number" id="itemYear" class="input" min="1880" max="2035" required placeholder="2020" />
           </label>
           <label class="field">
-            <span>Жанр</span>
-            <input type="text" id="movieGenre" class="input" required placeholder="Фантастика" />
+            <span id="itemGenreLabel">Жанр</span>
+            <input type="text" id="itemGenre" class="input" required placeholder="Фантастика" />
           </label>
         </div>
+
+        <div class="field">
+          <span>Статус (нажми, чтобы переключить по кругу)</span>
+          <button type="button" class="status-cycle-btn status-none modal-status-btn" id="itemStatusBtn">
+            <span class="status-dot"></span>
+            <span id="itemStatusText">Без статуса</span>
+          </button>
+        </div>
+
+        <div class="field">
+          <span>Постер / обложка (подтянется сам или вставь ссылку)</span>
+          <div class="poster-input-row">
+            <input type="url" id="itemPoster" class="input" placeholder="Автопоиск из сети..." />
+            <button type="button" class="btn-secondary" id="findPosterBtn">🔍 Найти</button>
+          </div>
+          <div class="poster-preview-wrap hidden" id="posterPreviewWrap">
+            <img id="posterPreviewImg" alt="Предпросмотр постера" />
+            <button type="button" class="btn-link" id="clearPosterBtn">Очистить</button>
+          </div>
+        </div>
+
         <label class="field">
-          <span>Оценка: <strong id="ratingValueLabel">8</strong> / 10</span>
-          <input type="range" id="movieRating" min="1" max="10" step="0.5" value="8" class="range-input" />
+          <span>Оценка: <strong id="ratingValueLabel">8</strong></span>
+          <input type="range" id="itemRating" min="0" max="10" step="0.5" value="8" class="range-input" />
         </label>
+
         <label class="field">
           <span>Короткий отзыв</span>
-          <textarea id="movieReview" class="input textarea" rows="3" placeholder="Чем запомнился фильм?"></textarea>
+          <textarea id="itemReview" class="input textarea" rows="3" placeholder="Впечатления, плюсы, минусы..."></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-danger hidden" id="deleteItemBtn">Удалить</button>
+          <div class="modal-actions-right">
+            <button type="button" class="btn-secondary" data-close="itemModal">Отмена</button>
+            <button type="submit" class="btn-primary">Сохранить</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модалка добавления / редактирования заметки -->
+  <div class="modal-backdrop hidden" id="noteModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="noteModalTitle">Новая заметка</h2>
+        <button class="modal-close" data-close="noteModal">✕</button>
+      </div>
+      <form id="noteForm" class="modal-form">
+        <input type="hidden" id="noteId" />
+        <label class="field">
+          <span>Заголовок</span>
+          <input type="text" id="noteTitle" class="input" required placeholder="Например: Что посмотреть на выходных" />
+        </label>
+        <label class="field">
+          <span>Тег</span>
+          <input type="text" id="noteTag" class="input" placeholder="Идеи / Кино / Игры" />
+        </label>
+        <label class="field">
+          <span>Текст заметки</span>
+          <textarea id="noteContent" class="input textarea" rows="5" required placeholder="Напиши что-нибудь..."></textarea>
         </label>
         <div class="modal-actions">
-          <button type="button" class="btn-danger hidden" id="deleteMovieBtn">Удалить</button>
+          <button type="button" class="btn-danger hidden" id="deleteNoteBtn">Удалить</button>
           <div class="modal-actions-right">
-            <button type="button" class="btn-secondary" data-close="movieModal">Отмена</button>
+            <button type="button" class="btn-secondary" data-close="noteModal">Отмена</button>
             <button type="submit" class="btn-primary">Сохранить</button>
           </div>
         </div>
@@ -169,8 +217,8 @@
           <input type="text" id="inputAvatar" class="input" maxlength="4" required />
           <div class="emoji-presets" id="emojiPresets">
             <button type="button" class="emoji-chip">🎬</button>
+            <button type="button" class="emoji-chip">🎮</button>
             <button type="button" class="emoji-chip">🍿</button>
-            <button type="button" class="emoji-chip">🎥</button>
             <button type="button" class="emoji-chip">👾</button>
             <button type="button" class="emoji-chip">🦊</button>
             <button type="button" class="emoji-chip">⚡</button>
@@ -199,7 +247,7 @@
   <div class="modal-backdrop hidden" id="statsModal">
     <div class="modal modal-wide">
       <div class="modal-header">
-        <h2>Подробная статистика</h2>
+        <h2 id="statsModalTitle">Подробная статистика</h2>
         <button class="modal-close" data-close="statsModal">✕</button>
       </div>
       <div class="stats-body" id="statsBody"></div>
@@ -207,6 +255,7 @@
   </div>
 
   <script src="js/data.js"></script>
+  <script src="js/posters.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
