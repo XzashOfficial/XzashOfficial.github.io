@@ -16,6 +16,11 @@ let activeViewItem = null;
 let activeViewNote = null;
 const inFlightPosterIds = new Set();
 
+// Live lookup state
+let lookupDebounceTimer = null;
+let lookupRequestSeq = 0;
+let lastLookupResults = [];
+
 // Top bar, theme, and color controls
 const themeToggleBtn = document.getElementById("themeToggleBtn");
 const colorPickerWrap = document.getElementById("colorPickerWrap");
@@ -111,22 +116,30 @@ const viewNoteDate = document.getElementById("viewNoteDate");
 const viewNoteContent = document.getElementById("viewNoteContent");
 const viewNoteEditBtn = document.getElementById("viewNoteEditBtn");
 
-// Item edit modal
+// Item edit modal & live lookup
 const itemModal = document.getElementById("itemModal");
 const itemForm = document.getElementById("itemForm");
 const itemModalTitle = document.getElementById("itemModalTitle");
 const itemIdInput = document.getElementById("itemId");
+
+const mediaLookupWrap = document.getElementById("mediaLookupWrap");
+const mediaLookupInput = document.getElementById("mediaLookupInput");
+const mediaLookupSpinner = document.getElementById("mediaLookupSpinner");
+const mediaLookupResults = document.getElementById("mediaLookupResults");
+
+const posterSlotImg = document.getElementById("posterSlotImg");
+const posterSlotFallback = document.getElementById("posterSlotFallback");
+const togglePosterUrlBtn = document.getElementById("togglePosterUrlBtn");
+const clearPosterBtn = document.getElementById("clearPosterBtn");
+const manualPosterRow = document.getElementById("manualPosterRow");
+const itemPosterInput = document.getElementById("itemPoster");
+
 const itemTitleInput = document.getElementById("itemTitle");
 const itemYearInput = document.getElementById("itemYear");
 const itemGenreLabel = document.getElementById("itemGenreLabel");
 const itemGenreInput = document.getElementById("itemGenre");
 const itemStatusBtn = document.getElementById("itemStatusBtn");
 const itemStatusText = document.getElementById("itemStatusText");
-const itemPosterInput = document.getElementById("itemPoster");
-const findPosterBtn = document.getElementById("findPosterBtn");
-const posterPreviewWrap = document.getElementById("posterPreviewWrap");
-const posterPreviewImg = document.getElementById("posterPreviewImg");
-const clearPosterBtn = document.getElementById("clearPosterBtn");
 const itemRatingInput = document.getElementById("itemRating");
 const ratingValueLabel = document.getElementById("ratingValueLabel");
 const itemReviewInput = document.getElementById("itemReview");
@@ -344,6 +357,10 @@ function formatRating(rating) {
   return !rating || Number(rating) === 0 ? "—" : rating;
 }
 
+function formatItemMeta(item) {
+  return [item.year || "", item.genre || ""].filter(Boolean).join(" · ");
+}
+
 function openModal(modalEl) {
   modalEl.classList.remove("hidden");
 }
@@ -413,12 +430,84 @@ function updateModalStatusUI(status) {
 
 function updatePosterPreview(url) {
   if (isSafeUrl(url)) {
-    posterPreviewImg.src = url.trim();
-    posterPreviewWrap.classList.remove("hidden");
+    posterSlotImg.src = url.trim();
+    posterSlotImg.classList.remove("hidden");
+    posterSlotFallback.classList.add("hidden");
+    clearPosterBtn.classList.remove("hidden");
   } else {
-    posterPreviewImg.removeAttribute("src");
-    posterPreviewWrap.classList.add("hidden");
+    posterSlotImg.removeAttribute("src");
+    posterSlotImg.classList.add("hidden");
+    posterSlotFallback.classList.remove("hidden");
+    clearPosterBtn.classList.add("hidden");
   }
+}
+
+posterSlotImg.addEventListener("error", () => {
+  posterSlotImg.classList.add("hidden");
+  posterSlotFallback.classList.remove("hidden");
+});
+
+function hideLookupDropdown() {
+  mediaLookupResults.classList.add("hidden");
+}
+
+function renderLookupResults(results) {
+  const cfg = CATEGORY_CONFIG[activeTab];
+  lastLookupResults = results;
+
+  if (!results.length) {
+    mediaLookupResults.innerHTML = `<div class="lookup-empty">No matches found — you can fill the fields manually below.</div>`;
+    mediaLookupResults.classList.remove("hidden");
+    return;
+  }
+
+  mediaLookupResults.innerHTML = results
+    .map((item, idx) => {
+      const thumbSrc = isSafeUrl(item.thumb) ? item.thumb : isSafeUrl(item.poster) ? item.poster : "";
+      return `
+        <button type="button" class="lookup-item" data-lookup-index="${idx}">
+          <div class="lookup-thumb">
+            ${
+              thumbSrc
+                ? `<img src="${escapeHtml(thumbSrc)}" alt="" loading="lazy" />`
+                : `<span>${cfg.icon}</span>`
+            }
+          </div>
+          <div class="lookup-meta">
+            <div class="lookup-title">${escapeHtml(item.title)}</div>
+            <div class="lookup-sub">${escapeHtml(item.subtitle || cfg.name)}</div>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+
+  mediaLookupResults.querySelectorAll(".lookup-thumb img").forEach((img) => {
+    img.addEventListener("error", () => {
+      if (img.parentElement) img.parentElement.innerHTML = `<span>${cfg.icon}</span>`;
+    });
+  });
+
+  mediaLookupResults.classList.remove("hidden");
+}
+
+async function runLiveMediaSearch(query) {
+  const clean = query.trim();
+  const reqId = ++lookupRequestSeq;
+
+  if (clean.length < 2) {
+    mediaLookupSpinner.classList.add("hidden");
+    hideLookupDropdown();
+    return;
+  }
+
+  mediaLookupSpinner.classList.remove("hidden");
+  const results = await searchMediaOnline(activeTab, clean);
+
+  // Ignore stale responses if user kept typing
+  if (reqId !== lookupRequestSeq) return;
+  mediaLookupSpinner.classList.add("hidden");
+  renderLookupResults(results);
 }
 
 function renderProfile() {
@@ -576,6 +665,7 @@ function renderCatalog() {
       const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
       const hasPoster = isSafeUrl(item.poster);
       const isLoadingPoster = !hasPoster && !hasPosterAttemptFailed(item);
+      const metaText = formatItemMeta(item);
       const statusHtml = isOwner
         ? `<button
             type="button"
@@ -604,7 +694,7 @@ function renderCatalog() {
           <div class="card-top">
             <div>
               <h3 class="card-title">${escapeHtml(item.title)}</h3>
-              <div class="card-meta">${escapeHtml(item.year)} · ${escapeHtml(item.genre)}</div>
+              ${metaText ? `<div class="card-meta">${escapeHtml(metaText)}</div>` : ""}
             </div>
             <span class="rating-badge ${getRatingClass(item.rating)}">${formatRating(item.rating)}</span>
           </div>
@@ -982,7 +1072,7 @@ function openItemViewModal(item) {
 
   viewItemCategory.textContent = `${cfg.icon} ${cfg.name}`;
   viewItemTitle.textContent = item.title;
-  viewItemMeta.textContent = `${item.year} · ${item.genre}`;
+  viewItemMeta.textContent = formatItemMeta(item);
   viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
   viewItemRating.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
 
@@ -1025,13 +1115,19 @@ function openItemModal(item = null) {
   itemTitleInput.placeholder = cfg.titlePlaceholder;
   itemGenreLabel.textContent = cfg.genreLabel;
   itemGenreInput.placeholder = cfg.genrePlaceholder;
+  posterSlotFallback.textContent = cfg.icon;
+  mediaLookupInput.placeholder = `Search ${cfg.name.toLowerCase()} (${cfg.titlePlaceholder})...`;
+  mediaLookupInput.value = "";
+  mediaLookupSpinner.classList.add("hidden");
+  hideLookupDropdown();
+  manualPosterRow.classList.add("hidden");
 
   if (item) {
     itemModalTitle.textContent = cfg.modalEdit;
     itemIdInput.value = item.id;
     itemTitleInput.value = item.title;
-    itemYearInput.value = item.year;
-    itemGenreInput.value = item.genre;
+    itemYearInput.value = item.year || "";
+    itemGenreInput.value = item.genre || "";
     itemPosterInput.value = item.poster || "";
     updatePosterPreview(item.poster || "");
     updateModalStatusUI(item.status || "none");
@@ -1043,7 +1139,7 @@ function openItemModal(item = null) {
     itemModalTitle.textContent = cfg.modalAdd;
     itemForm.reset();
     itemIdInput.value = "";
-    itemYearInput.value = new Date().getFullYear();
+    itemYearInput.value = "";
     itemPosterInput.value = "";
     updatePosterPreview("");
     updateModalStatusUI("plan");
@@ -1051,7 +1147,11 @@ function openItemModal(item = null) {
     ratingValueLabel.textContent = "Unrated";
     deleteItemBtn.classList.add("hidden");
   }
+
   openModal(itemModal);
+  if (!item) {
+    setTimeout(() => mediaLookupInput.focus(), 50);
+  }
 }
 
 function openNoteModal(note = null) {
@@ -1252,6 +1352,56 @@ async function importBackupFile(file) {
   }
 }
 
+// --- Live search events ---
+mediaLookupInput.addEventListener("input", () => {
+  clearTimeout(lookupDebounceTimer);
+  const query = mediaLookupInput.value;
+  if (query.trim().length < 2) {
+    mediaLookupSpinner.classList.add("hidden");
+    hideLookupDropdown();
+    return;
+  }
+  lookupDebounceTimer = setTimeout(() => runLiveMediaSearch(query), 350);
+});
+
+mediaLookupInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    clearTimeout(lookupDebounceTimer);
+    runLiveMediaSearch(mediaLookupInput.value);
+  }
+});
+
+mediaLookupResults.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-lookup-index]");
+  if (!btn) return;
+  const picked = lastLookupResults[Number(btn.dataset.lookupIndex)];
+  if (!picked) return;
+
+  itemTitleInput.value = picked.title || "";
+  if (picked.year) itemYearInput.value = picked.year;
+  if (picked.genre) itemGenreInput.value = picked.genre;
+  itemPosterInput.value = picked.poster || "";
+  updatePosterPreview(picked.poster || "");
+
+  mediaLookupInput.value = "";
+  hideLookupDropdown();
+});
+
+togglePosterUrlBtn.addEventListener("click", () => {
+  manualPosterRow.classList.toggle("hidden");
+  if (!manualPosterRow.classList.contains("hidden")) {
+    itemPosterInput.focus();
+  }
+});
+
+clearPosterBtn.addEventListener("click", () => {
+  itemPosterInput.value = "";
+  updatePosterPreview("");
+});
+
+itemPosterInput.addEventListener("input", () => updatePosterPreview(itemPosterInput.value));
+
 // --- Theme & color events ---
 themeToggleBtn.addEventListener("click", () => {
   applyTheme(currentTheme === "dark" ? "light" : "dark");
@@ -1268,6 +1418,9 @@ openColorBtn.addEventListener("click", (e) => {
 document.addEventListener("click", (e) => {
   if (!colorPopover.classList.contains("hidden") && !colorPickerWrap.contains(e.target)) {
     colorPopover.classList.add("hidden");
+  }
+  if (!mediaLookupResults.classList.contains("hidden") && !mediaLookupWrap.contains(e.target)) {
+    hideLookupDropdown();
   }
 });
 
@@ -1491,35 +1644,6 @@ itemStatusBtn.addEventListener("click", () => {
   setTimeout(() => itemStatusBtn.classList.remove("pop"), 220);
 });
 
-findPosterBtn.addEventListener("click", async () => {
-  const title = itemTitleInput.value.trim();
-  if (!title) {
-    itemTitleInput.focus();
-    return;
-  }
-  const currentId = itemIdInput.value;
-  if (currentId) clearPosterFailed(currentId);
-
-  findPosterBtn.disabled = true;
-  findPosterBtn.textContent = "Searching...";
-  const foundUrl = await findPosterOnline(activeTab, title);
-  findPosterBtn.disabled = false;
-  findPosterBtn.textContent = "🔍 Find";
-
-  if (foundUrl) {
-    itemPosterInput.value = foundUrl;
-    updatePosterPreview(foundUrl);
-  } else {
-    alert("Poster not found automatically — try another title or paste a URL manually.");
-  }
-});
-
-itemPosterInput.addEventListener("input", () => updatePosterPreview(itemPosterInput.value));
-clearPosterBtn.addEventListener("click", () => {
-  itemPosterInput.value = "";
-  updatePosterPreview("");
-});
-
 itemRatingInput.addEventListener("input", () => {
   const val = Number(itemRatingInput.value);
   ratingValueLabel.textContent = val > 0 ? `${val} / 10` : "Unrated";
@@ -1541,9 +1665,10 @@ itemForm.addEventListener("submit", async (e) => {
       poster = await findPosterOnline(activeTab, title);
     }
 
+    const parsedYear = Number(itemYearInput.value);
     const payload = {
       title,
-      year: Number(itemYearInput.value),
+      year: parsedYear > 1880 ? parsedYear : null,
       genre: itemGenreInput.value.trim(),
       rating: Number(itemRatingInput.value),
       status: modalCurrentStatus,
@@ -1736,6 +1861,10 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (!mediaLookupResults.classList.contains("hidden")) {
+      hideLookupDropdown();
+      return;
+    }
     colorPopover.classList.add("hidden");
     [authModal, itemViewModal, noteViewModal, itemModal, noteModal, profileModal, statsModal].forEach(
       closeModal

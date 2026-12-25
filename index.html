@@ -299,9 +299,9 @@
     </div>
   </div>
 
-  <!-- Add / Edit catalog item modal -->
+  <!-- Add / Edit catalog item modal (with live database search) -->
   <div class="modal-backdrop hidden" id="itemModal">
-    <div class="modal">
+    <div class="modal modal-wide">
       <div class="modal-header">
         <h2 id="itemModalTitle">Add Movie</h2>
         <button class="modal-close" data-close="itemModal">✕</button>
@@ -309,20 +309,60 @@
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
 
-        <label class="field">
-          <span id="itemTitleLabel">Title</span>
-          <input type="text" id="itemTitle" class="input" required placeholder="e.g. Inception" />
-        </label>
+        <!-- Live search bar -->
+        <div class="lookup-wrap" id="mediaLookupWrap">
+          <label class="field">
+            <span id="mediaLookupLabel">🔍 Quick search (auto-fills poster, year & genre)</span>
+            <div class="lookup-input-box">
+              <input
+                type="text"
+                id="mediaLookupInput"
+                class="input lookup-input"
+                autocomplete="off"
+                placeholder="Type a title, e.g. Dune..."
+              />
+              <span class="lookup-spinner hidden" id="mediaLookupSpinner"></span>
+            </div>
+          </label>
+          <div class="lookup-dropdown hidden" id="mediaLookupResults"></div>
+        </div>
 
-        <div class="field-row">
-          <label class="field">
-            <span>Year</span>
-            <input type="number" id="itemYear" class="input" min="1880" max="2035" required placeholder="2020" />
-          </label>
-          <label class="field">
-            <span id="itemGenreLabel">Genre</span>
-            <input type="text" id="itemGenre" class="input" required placeholder="Sci-Fi" />
-          </label>
+        <!-- Poster preview + main fields side by side -->
+        <div class="item-editor-main">
+          <div class="poster-slot-col">
+            <div class="poster-slot" id="posterSlot">
+              <img id="posterSlotImg" class="hidden" alt="Selected poster" />
+              <span class="poster-fallback" id="posterSlotFallback">🎬</span>
+            </div>
+            <div class="poster-slot-actions">
+              <button type="button" class="btn-link" id="togglePosterUrlBtn">Paste URL</button>
+              <button type="button" class="btn-link hidden" id="clearPosterBtn">Clear</button>
+            </div>
+          </div>
+
+          <div class="item-fields-col">
+            <label class="field">
+              <span id="itemTitleLabel">Title</span>
+              <input type="text" id="itemTitle" class="input" required placeholder="e.g. Dune" />
+            </label>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Year</span>
+                <input type="number" id="itemYear" class="input" min="1880" max="2035" placeholder="2021" />
+              </label>
+              <label class="field">
+                <span id="itemGenreLabel">Genre</span>
+                <input type="text" id="itemGenre" class="input" placeholder="Sci-Fi" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hidden manual poster URL fallback -->
+        <div class="field hidden" id="manualPosterRow">
+          <span>Custom poster image URL</span>
+          <input type="url" id="itemPoster" class="input" placeholder="https://..." />
         </div>
 
         <div class="field">
@@ -333,21 +373,9 @@
           </button>
         </div>
 
-        <div class="field">
-          <span>Poster / Cover (auto-fetched or paste a URL)</span>
-          <div class="poster-input-row">
-            <input type="url" id="itemPoster" class="input" placeholder="Auto-search online..." />
-            <button type="button" class="btn-secondary" id="findPosterBtn">🔍 Find</button>
-          </div>
-          <div class="poster-preview-wrap hidden" id="posterPreviewWrap">
-            <img id="posterPreviewImg" alt="Poster preview" />
-            <button type="button" class="btn-link" id="clearPosterBtn">Clear</button>
-          </div>
-        </div>
-
         <label class="field">
-          <span>Rating: <strong id="ratingValueLabel">8</strong></span>
-          <input type="range" id="itemRating" min="0" max="10" step="0.5" value="8" class="range-input" />
+          <span>Rating: <strong id="ratingValueLabel">Unrated</strong></span>
+          <input type="range" id="itemRating" min="0" max="10" step="0.5" value="0" class="range-input" />
         </label>
 
         <label class="field">
