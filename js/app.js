@@ -16,10 +16,12 @@ let activeViewItem = null;
 let activeViewNote = null;
 const inFlightPosterIds = new Set();
 
-// Live lookup state
+// Live lookup & details state
 let lookupDebounceTimer = null;
 let lookupRequestSeq = 0;
+let detailsRequestSeq = 0;
 let lastLookupResults = [];
+let modalExtMeta = { extRating: "", extVotes: 0, extSource: "" };
 
 // Top bar, theme, and color controls
 const themeToggleBtn = document.getElementById("themeToggleBtn");
@@ -104,7 +106,11 @@ const viewItemPoster = document.getElementById("viewItemPoster");
 const viewItemTitle = document.getElementById("viewItemTitle");
 const viewItemMeta = document.getElementById("viewItemMeta");
 const viewItemRating = document.getElementById("viewItemRating");
+const viewItemExtRating = document.getElementById("viewItemExtRating");
 const viewItemStatus = document.getElementById("viewItemStatus");
+const viewItemDescWrap = document.getElementById("viewItemDescWrap");
+const viewItemDescription = document.getElementById("viewItemDescription");
+const viewItemReviewWrap = document.getElementById("viewItemReviewWrap");
 const viewItemReview = document.getElementById("viewItemReview");
 const viewItemEditBtn = document.getElementById("viewItemEditBtn");
 
@@ -121,6 +127,7 @@ const itemModal = document.getElementById("itemModal");
 const itemForm = document.getElementById("itemForm");
 const itemModalTitle = document.getElementById("itemModalTitle");
 const itemIdInput = document.getElementById("itemId");
+const itemPosterInput = document.getElementById("itemPoster");
 
 const mediaLookupWrap = document.getElementById("mediaLookupWrap");
 const mediaLookupInput = document.getElementById("mediaLookupInput");
@@ -129,15 +136,13 @@ const mediaLookupResults = document.getElementById("mediaLookupResults");
 
 const posterSlotImg = document.getElementById("posterSlotImg");
 const posterSlotFallback = document.getElementById("posterSlotFallback");
-const togglePosterUrlBtn = document.getElementById("togglePosterUrlBtn");
-const clearPosterBtn = document.getElementById("clearPosterBtn");
-const manualPosterRow = document.getElementById("manualPosterRow");
-const itemPosterInput = document.getElementById("itemPoster");
+const modalExtRatingPill = document.getElementById("modalExtRatingPill");
 
 const itemTitleInput = document.getElementById("itemTitle");
 const itemYearInput = document.getElementById("itemYear");
 const itemGenreLabel = document.getElementById("itemGenreLabel");
 const itemGenreInput = document.getElementById("itemGenre");
+const itemDescriptionInput = document.getElementById("itemDescription");
 const itemStatusBtn = document.getElementById("itemStatusBtn");
 const itemStatusText = document.getElementById("itemStatusText");
 const itemRatingInput = document.getElementById("itemRating");
@@ -213,6 +218,28 @@ function getContrastTextColor(hex) {
   const { r, g, b } = hexToRgb(hex);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.66 ? "#0c0e14" : "#ffffff";
+}
+
+function formatVotes(votes) {
+  const n = Number(votes) || 0;
+  if (!n) return "";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1).replace(/\.0$/, "")}K`;
+  return String(n);
+}
+
+function formatExtRatingLine(extRating, extVotes, extSource) {
+  if (!extRating) return "";
+  const votesLabel = extVotes ? ` · ${formatVotes(extVotes)} votes` : "";
+  const sourceLabel = extSource ? `${extSource} ` : "";
+  return `★ ${sourceLabel}${extRating}${votesLabel}`;
+}
+
+function splitGenres(genreStr) {
+  return String(genreStr || "")
+    .split(",")
+    .map((g) => g.trim())
+    .filter(Boolean);
 }
 
 function applyTheme(theme) {
@@ -428,17 +455,37 @@ function updateModalStatusUI(status) {
   itemStatusText.textContent = getStatusLabel(activeTab, modalCurrentStatus);
 }
 
+function updateModalExtMeta(extRating = "", extVotes = 0, extSource = "", loadingText = "") {
+  modalExtMeta = {
+    extRating: extRating || "",
+    extVotes: Number(extVotes) || 0,
+    extSource: extSource || "",
+  };
+
+  if (loadingText) {
+    modalExtRatingPill.textContent = loadingText;
+    modalExtRatingPill.classList.remove("hidden");
+    return;
+  }
+
+  const line = formatExtRatingLine(modalExtMeta.extRating, modalExtMeta.extVotes, modalExtMeta.extSource);
+  if (line) {
+    modalExtRatingPill.textContent = line;
+    modalExtRatingPill.classList.remove("hidden");
+  } else {
+    modalExtRatingPill.classList.add("hidden");
+  }
+}
+
 function updatePosterPreview(url) {
   if (isSafeUrl(url)) {
     posterSlotImg.src = url.trim();
     posterSlotImg.classList.remove("hidden");
     posterSlotFallback.classList.add("hidden");
-    clearPosterBtn.classList.remove("hidden");
   } else {
     posterSlotImg.removeAttribute("src");
     posterSlotImg.classList.add("hidden");
     posterSlotFallback.classList.remove("hidden");
-    clearPosterBtn.classList.add("hidden");
   }
 }
 
@@ -504,7 +551,6 @@ async function runLiveMediaSearch(query) {
   mediaLookupSpinner.classList.remove("hidden");
   const results = await searchMediaOnline(activeTab, clean);
 
-  // Ignore stale responses if user kept typing
   if (reqId !== lookupRequestSeq) return;
   mediaLookupSpinner.classList.add("hidden");
   renderLookupResults(results);
@@ -603,7 +649,7 @@ function renderStatusFilters() {
 function renderGenreFilter() {
   const list = catalog[activeTab] || [];
   const current = genreFilter.value;
-  const genres = [...new Set(list.map((m) => (m.genre || "").trim()).filter(Boolean))].sort();
+  const genres = [...new Set(list.flatMap((m) => splitGenres(m.genre)))].sort();
   genreFilter.innerHTML =
     '<option value="all">All genres</option>' +
     genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
@@ -624,8 +670,10 @@ function renderCatalog() {
     const matchesQuery =
       item.title.toLowerCase().includes(query) ||
       (item.review || "").toLowerCase().includes(query) ||
+      (item.description || "").toLowerCase().includes(query) ||
       (item.genre || "").toLowerCase().includes(query);
-    const matchesGenre = selectedGenre === "all" || item.genre === selectedGenre;
+    const matchesGenre =
+      selectedGenre === "all" || splitGenres(item.genre).includes(selectedGenre);
     const itemStatus = STATUS_ORDER.includes(item.status) ? item.status : "none";
     const matchesStatus = activeStatusFilter === "all" || itemStatus === activeStatusFilter;
     return matchesQuery && matchesGenre && matchesStatus;
@@ -666,6 +714,16 @@ function renderCatalog() {
       const hasPoster = isSafeUrl(item.poster);
       const isLoadingPoster = !hasPoster && !hasPosterAttemptFailed(item);
       const metaText = formatItemMeta(item);
+      const extHtml = item.extRating
+        ? `<div class="card-ext-meta">
+            <span>★ ${escapeHtml(item.extRating)}</span>
+            ${item.extVotes ? `<span class="ext-votes">(${formatVotes(item.extVotes)})</span>` : ""}
+            ${item.extSource ? `<span class="ext-source">· ${escapeHtml(item.extSource)}</span>` : ""}
+          </div>`
+        : "";
+      const cardText = item.review || item.description || "";
+      const isOverviewOnly = !item.review && Boolean(item.description);
+
       const statusHtml = isOwner
         ? `<button
             type="button"
@@ -695,10 +753,11 @@ function renderCatalog() {
             <div>
               <h3 class="card-title">${escapeHtml(item.title)}</h3>
               ${metaText ? `<div class="card-meta">${escapeHtml(metaText)}</div>` : ""}
+              ${extHtml}
             </div>
             <span class="rating-badge ${getRatingClass(item.rating)}">${formatRating(item.rating)}</span>
           </div>
-          ${item.review ? `<p class="card-review">${escapeHtml(item.review)}</p>` : ""}
+          ${cardText ? `<p class="card-review ${isOverviewOnly ? "is-overview" : ""}">${escapeHtml(cardText)}</p>` : ""}
           <div class="card-footer">${statusHtml}</div>
         </div>
       </article>
@@ -840,7 +899,9 @@ function renderCategoryStats(categoryKey) {
 
   const genreCounts = {};
   list.forEach((m) => {
-    if (m.genre) genreCounts[m.genre] = (genreCounts[m.genre] || 0) + 1;
+    splitGenres(m.genre).forEach((g) => {
+      genreCounts[g] = (genreCounts[g] || 0) + 1;
+    });
   });
   const topGenres = Object.entries(genreCounts)
     .sort((a, b) => b[1] - a[1])
@@ -867,19 +928,25 @@ function renderCategoryStats(categoryKey) {
       })
       .join("")}
 
-    <div class="stats-section-title">Top genres</div>
-    ${topGenres
-      .map(([genre, num]) => {
-        const pct = Math.round((num / count) * 100);
-        return `
-          <div class="bar-row">
-            <span>${escapeHtml(genre)}</span>
-            <div class="bar-track"><div class="bar-fill" style="width: ${pct}%"></div></div>
-            <span>${num}</span>
-          </div>
-        `;
-      })
-      .join("")}
+    ${
+      topGenres.length
+        ? `
+      <div class="stats-section-title">Top genres</div>
+      ${topGenres
+        .map(([genre, num]) => {
+          const pct = Math.min(100, Math.round((num / count) * 100));
+          return `
+            <div class="bar-row">
+              <span>${escapeHtml(genre)}</span>
+              <div class="bar-track"><div class="bar-fill" style="width: ${pct}%"></div></div>
+              <span>${num}</span>
+            </div>
+          `;
+        })
+        .join("")}
+    `
+        : ""
+    }
 
     ${
       best
@@ -1073,13 +1140,38 @@ function openItemViewModal(item) {
   viewItemCategory.textContent = `${cfg.icon} ${cfg.name}`;
   viewItemTitle.textContent = item.title;
   viewItemMeta.textContent = formatItemMeta(item);
+
   viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
-  viewItemRating.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
+  viewItemRating.textContent = Number(item.rating) > 0 ? `Your rating: ${item.rating}/10` : "Unrated";
+
+  const extLine = formatExtRatingLine(item.extRating, item.extVotes, item.extSource);
+  if (extLine) {
+    viewItemExtRating.textContent = extLine;
+    viewItemExtRating.classList.remove("hidden");
+  } else {
+    viewItemExtRating.classList.add("hidden");
+  }
 
   viewItemStatus.className = `status-badge status-${status}`;
   viewItemStatus.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, status))}</span>`;
 
-  viewItemReview.textContent = item.review || "No review added yet.";
+  if (item.description) {
+    viewItemDescription.textContent = item.description;
+    viewItemDescWrap.classList.remove("hidden");
+  } else {
+    viewItemDescWrap.classList.add("hidden");
+  }
+
+  if (item.review) {
+    viewItemReview.textContent = item.review;
+    viewItemReviewWrap.classList.remove("hidden");
+  } else if (!item.description) {
+    viewItemReview.textContent = "No review added yet.";
+    viewItemReviewWrap.classList.remove("hidden");
+  } else {
+    viewItemReviewWrap.classList.add("hidden");
+  }
+
   viewItemEditBtn.classList.toggle("hidden", !isOwner);
 
   if (isSafeUrl(item.poster)) {
@@ -1111,6 +1203,7 @@ function openNoteViewModal(note) {
 // --- Edit modals ---
 function openItemModal(item = null) {
   if (!isOwner) return;
+  detailsRequestSeq++;
   const cfg = CATEGORY_CONFIG[activeTab];
   itemTitleInput.placeholder = cfg.titlePlaceholder;
   itemGenreLabel.textContent = cfg.genreLabel;
@@ -1120,7 +1213,6 @@ function openItemModal(item = null) {
   mediaLookupInput.value = "";
   mediaLookupSpinner.classList.add("hidden");
   hideLookupDropdown();
-  manualPosterRow.classList.add("hidden");
 
   if (item) {
     itemModalTitle.textContent = cfg.modalEdit;
@@ -1129,7 +1221,9 @@ function openItemModal(item = null) {
     itemYearInput.value = item.year || "";
     itemGenreInput.value = item.genre || "";
     itemPosterInput.value = item.poster || "";
+    itemDescriptionInput.value = item.description || "";
     updatePosterPreview(item.poster || "");
+    updateModalExtMeta(item.extRating, item.extVotes, item.extSource);
     updateModalStatusUI(item.status || "none");
     itemRatingInput.value = item.rating ?? 0;
     ratingValueLabel.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
@@ -1141,7 +1235,9 @@ function openItemModal(item = null) {
     itemIdInput.value = "";
     itemYearInput.value = "";
     itemPosterInput.value = "";
+    itemDescriptionInput.value = "";
     updatePosterPreview("");
+    updateModalExtMeta("", 0, "");
     updateModalStatusUI("plan");
     itemRatingInput.value = 0;
     ratingValueLabel.textContent = "Unrated";
@@ -1304,7 +1400,7 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
@@ -1372,35 +1468,47 @@ mediaLookupInput.addEventListener("keydown", (e) => {
   }
 });
 
-mediaLookupResults.addEventListener("click", (e) => {
+mediaLookupResults.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-lookup-index]");
   if (!btn) return;
   const picked = lastLookupResults[Number(btn.dataset.lookupIndex)];
   if (!picked) return;
 
+  // 1. Immediately populate known fields from the search hit
   itemTitleInput.value = picked.title || "";
-  if (picked.year) itemYearInput.value = picked.year;
-  if (picked.genre) itemGenreInput.value = picked.genre;
+  itemYearInput.value = picked.year || "";
+  itemGenreInput.value = picked.genre || "";
   itemPosterInput.value = picked.poster || "";
+  itemDescriptionInput.value = picked.description || "";
   updatePosterPreview(picked.poster || "");
 
   mediaLookupInput.value = "";
   hideLookupDropdown();
-});
 
-togglePosterUrlBtn.addEventListener("click", () => {
-  manualPosterRow.classList.toggle("hidden");
-  if (!manualPosterRow.classList.contains("hidden")) {
-    itemPosterInput.focus();
+  // 2. Fetch full metadata (IMDb rating/votes/plot, Wikipedia summary, Open Library synopsis)
+  const reqId = ++detailsRequestSeq;
+  updateModalExtMeta(picked.extRating, picked.extVotes, picked.extSource, "⏳ Loading rating & overview...");
+
+  const details = await fetchMediaDetails(activeTab, picked);
+  if (reqId !== detailsRequestSeq) return;
+
+  if (details.title) itemTitleInput.value = details.title;
+  if (details.year) itemYearInput.value = details.year;
+  if (details.genre) itemGenreInput.value = details.genre;
+  if (details.poster) {
+    itemPosterInput.value = details.poster;
+    updatePosterPreview(details.poster);
   }
-});
+  if (details.description) {
+    itemDescriptionInput.value = details.description;
+  }
 
-clearPosterBtn.addEventListener("click", () => {
-  itemPosterInput.value = "";
-  updatePosterPreview("");
+  updateModalExtMeta(
+    details.extRating || picked.extRating || "",
+    details.extVotes ?? picked.extVotes ?? 0,
+    details.extSource || picked.extSource || ""
+  );
 });
-
-itemPosterInput.addEventListener("input", () => updatePosterPreview(itemPosterInput.value));
 
 // --- Theme & color events ---
 themeToggleBtn.addEventListener("click", () => {
@@ -1674,6 +1782,10 @@ itemForm.addEventListener("submit", async (e) => {
       status: modalCurrentStatus,
       poster,
       review: itemReviewInput.value.trim(),
+      description: itemDescriptionInput.value.trim(),
+      extRating: modalExtMeta.extRating,
+      extVotes: modalExtMeta.extVotes,
+      extSource: modalExtMeta.extSource,
     };
 
     if (id) {

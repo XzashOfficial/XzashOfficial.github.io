@@ -191,7 +191,7 @@
     </section>
   </div>
 
-  <!-- Auth modal (username + password only) -->
+  <!-- Auth modal -->
   <div class="modal-backdrop hidden" id="authModal">
     <div class="modal">
       <div class="modal-header">
@@ -264,9 +264,19 @@
           <div class="detail-meta" id="viewItemMeta"></div>
           <div class="detail-badges">
             <span class="rating-badge" id="viewItemRating"></span>
+            <span class="ext-rating-pill hidden" id="viewItemExtRating"></span>
             <span class="status-badge" id="viewItemStatus"></span>
           </div>
-          <p class="detail-review" id="viewItemReview"></p>
+
+          <div class="detail-block hidden" id="viewItemDescWrap">
+            <div class="detail-block-label">Overview</div>
+            <p class="detail-desc" id="viewItemDescription"></p>
+          </div>
+
+          <div class="detail-block" id="viewItemReviewWrap">
+            <div class="detail-block-label">Personal Review</div>
+            <p class="detail-review" id="viewItemReview"></p>
+          </div>
         </div>
       </div>
       <div class="modal-actions">
@@ -299,7 +309,7 @@
     </div>
   </div>
 
-  <!-- Add / Edit catalog item modal (with live database search) -->
+  <!-- Add / Edit catalog item modal -->
   <div class="modal-backdrop hidden" id="itemModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -308,11 +318,12 @@
       </div>
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
+        <input type="hidden" id="itemPoster" />
 
         <!-- Live search bar -->
         <div class="lookup-wrap" id="mediaLookupWrap">
           <label class="field">
-            <span id="mediaLookupLabel">🔍 Quick search (auto-fills poster, year & genre)</span>
+            <span id="mediaLookupLabel">🔍 Quick search (auto-fills poster, rating, votes & overview)</span>
             <div class="lookup-input-box">
               <input
                 type="text"
@@ -327,17 +338,11 @@
           <div class="lookup-dropdown hidden" id="mediaLookupResults"></div>
         </div>
 
-        <!-- Poster preview + main fields side by side -->
+        <!-- Clean poster + main fields -->
         <div class="item-editor-main">
-          <div class="poster-slot-col">
-            <div class="poster-slot" id="posterSlot">
-              <img id="posterSlotImg" class="hidden" alt="Selected poster" />
-              <span class="poster-fallback" id="posterSlotFallback">🎬</span>
-            </div>
-            <div class="poster-slot-actions">
-              <button type="button" class="btn-link" id="togglePosterUrlBtn">Paste URL</button>
-              <button type="button" class="btn-link hidden" id="clearPosterBtn">Clear</button>
-            </div>
+          <div class="poster-slot" id="posterSlot">
+            <img id="posterSlotImg" class="hidden" alt="Selected poster" />
+            <span class="poster-fallback" id="posterSlotFallback">🎬</span>
           </div>
 
           <div class="item-fields-col">
@@ -356,14 +361,15 @@
                 <input type="text" id="itemGenre" class="input" placeholder="Sci-Fi" />
               </label>
             </div>
+
+            <div class="ext-rating-pill hidden" id="modalExtRatingPill"></div>
           </div>
         </div>
 
-        <!-- Hidden manual poster URL fallback -->
-        <div class="field hidden" id="manualPosterRow">
-          <span>Custom poster image URL</span>
-          <input type="url" id="itemPoster" class="input" placeholder="https://..." />
-        </div>
+        <label class="field">
+          <span>Overview (auto-filled from database)</span>
+          <textarea id="itemDescription" class="input textarea" rows="2" placeholder="Plot or summary will appear here after selecting from search..."></textarea>
+        </label>
 
         <div class="field">
           <span>Status (click to cycle)</span>
@@ -374,12 +380,12 @@
         </div>
 
         <label class="field">
-          <span>Rating: <strong id="ratingValueLabel">Unrated</strong></span>
+          <span>Your rating: <strong id="ratingValueLabel">Unrated</strong></span>
           <input type="range" id="itemRating" min="0" max="10" step="0.5" value="0" class="range-input" />
         </label>
 
         <label class="field">
-          <span>Short review</span>
+          <span>Your review</span>
           <textarea id="itemReview" class="input textarea" rows="3" placeholder="Impressions, pros, cons..."></textarea>
         </label>
 

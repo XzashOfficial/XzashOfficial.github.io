@@ -1,12 +1,13 @@
 const SUPABASE_URL = "https://evikltliccljetevpsyq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iJDnBoBjYZKSrCdunRtk2g_NYfJiMGZ";
 
-// Никнейм профиля, который открывается гостям на главной странице без параметра ?u=
 const DEFAULT_FEATURED_USERNAME = "xzashofficial";
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const PROFILE_COLUMNS = "id, username, display_name, avatar, bio, accent_color, neon_enabled";
+const MEDIA_COLUMNS =
+  "id, category, title, year, genre, rating, status, poster, review, description, ext_rating, ext_votes, ext_source";
 
 function mapProfileRow(row) {
   if (!row) return null;
@@ -28,12 +29,16 @@ function mapMediaRow(row) {
     id: row.id,
     category: row.category,
     title: row.title,
-    year: row.year || new Date().getFullYear(),
+    year: row.year || null,
     genre: row.genre || "",
     rating: Number(row.rating) || 0,
     status: STATUS_ORDER.includes(row.status) ? row.status : "none",
     poster: row.poster || "",
     review: row.review || "",
+    description: row.description || "",
+    extRating: row.ext_rating || "",
+    extVotes: Number(row.ext_votes) || 0,
+    extSource: row.ext_source || "",
   };
 }
 
@@ -119,7 +124,7 @@ async function dbLoadUserData(userId) {
   const [mediaRes, notesRes] = await Promise.all([
     sb
       .from("media_items")
-      .select("id, category, title, year, genre, rating, status, poster, review")
+      .select(MEDIA_COLUMNS)
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
     sb
@@ -143,21 +148,31 @@ async function dbLoadUserData(userId) {
   return { catalog: catalogData, notes: notesData };
 }
 
+function toDbMediaPayload(item) {
+  const payload = {};
+  if ("title" in item) payload.title = item.title;
+  if ("year" in item) payload.year = item.year;
+  if ("genre" in item) payload.genre = item.genre || "";
+  if ("rating" in item) payload.rating = item.rating;
+  if ("status" in item) payload.status = item.status;
+  if ("poster" in item) payload.poster = item.poster || "";
+  if ("review" in item) payload.review = item.review || "";
+  if ("description" in item) payload.description = item.description || "";
+  if ("extRating" in item) payload.ext_rating = item.extRating || "";
+  if ("extVotes" in item) payload.ext_votes = Number(item.extVotes) || 0;
+  if ("extSource" in item) payload.ext_source = item.extSource || "";
+  return payload;
+}
+
 async function dbCreateMediaItem(userId, category, item) {
   const { data, error } = await sb
     .from("media_items")
     .insert({
       user_id: userId,
       category,
-      title: item.title,
-      year: item.year,
-      genre: item.genre,
-      rating: item.rating,
-      status: item.status,
-      poster: item.poster || "",
-      review: item.review || "",
+      ...toDbMediaPayload(item),
     })
-    .select("id, category, title, year, genre, rating, status, poster, review")
+    .select(MEDIA_COLUMNS)
     .single();
 
   if (error) throw error;
@@ -167,9 +182,9 @@ async function dbCreateMediaItem(userId, category, item) {
 async function dbUpdateMediaItem(itemId, updates) {
   const { data, error } = await sb
     .from("media_items")
-    .update(updates)
+    .update(toDbMediaPayload(updates))
     .eq("id", itemId)
-    .select("id, category, title, year, genre, rating, status, poster, review")
+    .select(MEDIA_COLUMNS)
     .single();
 
   if (error) throw error;
@@ -244,12 +259,16 @@ async function dbReplaceAllUserData(userId, payload) {
           user_id: userId,
           category: cat,
           title: String(item.title).trim(),
-          year: Number(item.year) || new Date().getFullYear(),
+          year: Number(item.year) || null,
           genre: String(item.genre || "").trim(),
           rating: Math.min(10, Math.max(0, Number(item.rating) || 0)),
           status: STATUS_ORDER.includes(item.status) ? item.status : "none",
           poster: String(item.poster || "").trim(),
           review: String(item.review || "").trim(),
+          description: String(item.description || "").trim(),
+          ext_rating: String(item.extRating || item.ext_rating || "").trim(),
+          ext_votes: Number(item.extVotes || item.ext_votes) || 0,
+          ext_source: String(item.extSource || item.ext_source || "").trim(),
         });
       });
     });
