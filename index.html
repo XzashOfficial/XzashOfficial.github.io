@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark" data-neon="on">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,6 +21,44 @@
 <body>
   <!-- Верхняя панель управления -->
   <div class="top-bar">
+    <!-- Переключатель темы и палитра цвета профиля -->
+    <div class="appearance-controls">
+      <button class="top-pill-btn icon-pill-btn" id="themeToggleBtn" title="Переключить тёмную / светлую тему">
+        ☀️
+      </button>
+
+      <div class="color-picker-wrap hidden" id="colorPickerWrap">
+        <button class="top-pill-btn color-trigger-btn" id="openColorBtn" title="Цвет и неон профиля">
+          <span class="color-swatch-dot" id="colorTriggerDot"></span>
+          <span>Цвет</span>
+        </button>
+
+        <div class="color-popover hidden" id="colorPopover">
+          <div class="color-popover-head">
+            <span>Стиль профиля</span>
+            <span class="color-save-status" id="colorSaveStatus">Для всех гостей</span>
+          </div>
+
+          <div class="color-swatches" id="colorSwatches"></div>
+
+          <div class="custom-color-row">
+            <label class="custom-color-label" title="Выбрать любой цвет из палитры">
+              <input type="color" id="customColorInput" value="#6366f1" />
+              <span>Своя палитра</span>
+            </label>
+            <code class="custom-color-hex" id="customColorHex">#6366F1</code>
+            <button type="button" class="btn-link" id="resetColorBtn">Сброс</button>
+          </div>
+
+          <label class="neon-toggle-row">
+            <span>Неоновая окантовка</span>
+            <input type="checkbox" id="neonToggleCheckbox" checked />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
     <button class="top-pill-btn hidden" id="myProfileBtn" title="Вернуться в свой профиль">
       🏠 Мой профиль
     </button>
@@ -60,7 +98,7 @@
       </div>
     </header>
 
-    <!-- Предложение перенести локальные записи в облако (видит только владелец при наличии локальных данных) -->
+    <!-- Предложение перенести локальные записи в облако -->
     <div class="migration-banner hidden" id="migrationBanner">
       <div class="migration-text">
         <strong>Найдены локальные записи в этом браузере</strong>
@@ -155,7 +193,7 @@
     </section>
   </div>
 
-  <!-- Модалка входа и регистрации (только никнейм и пароль) -->
+  <!-- Модалка входа и регистрации -->
   <div class="modal-backdrop hidden" id="authModal">
     <div class="modal">
       <div class="modal-header">
@@ -214,7 +252,7 @@
     </div>
   </div>
 
-  <!-- Модалка просмотра карточки (для гостей и владельца) -->
+  <!-- Модалка просмотра карточки -->
   <div class="modal-backdrop hidden" id="itemViewModal">
     <div class="modal modal-wide">
       <div class="modal-header">

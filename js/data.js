@@ -4,7 +4,24 @@ const STORAGE_KEYS = {
   profile: "movieDiary_profile_v1",
   failedPosters: "movieDiary_failedPosters_v1",
   migrationDismissed: "movieDiary_migrationDismissed_v1",
+  theme: "movieDiary_theme_v1",
 };
+
+const DEFAULT_ACCENT_COLOR = "#6366f1";
+
+// Пресеты ярких неоновых акцентов для быстрого выбора
+const NEON_PRESETS = [
+  { name: "Индиго", hex: "#6366f1" },
+  { name: "Неон Циан", hex: "#06b6d4" },
+  { name: "Кибер Розовый", hex: "#ec4899" },
+  { name: "Фиолетовый", hex: "#a855f7" },
+  { name: "Изумруд", hex: "#10b981" },
+  { name: "Кислотный Лайм", hex: "#84cc16" },
+  { name: "Янтарь", hex: "#f59e0b" },
+  { name: "Неон Оранж", hex: "#f97316" },
+  { name: "Алый", hex: "#ef4444" },
+  { name: "Электрик Синий", hex: "#3b82f6" },
+];
 
 // Порядок смены статусов по одному клику:
 // серый -> жёлтый -> голубой -> зелёный -> красный
@@ -101,6 +118,8 @@ const DEFAULT_PROFILE = {
   avatar: "🎬",
   name: "XzashOfficial",
   bio: "Личный каталог фильмов, игр, сериалов и честных оценок",
+  accentColor: DEFAULT_ACCENT_COLOR,
+  neonEnabled: true,
 };
 
 function createEmptyCatalog() {
@@ -110,6 +129,21 @@ function createEmptyCatalog() {
     games: [],
     books: [],
   };
+}
+
+function loadSavedTheme() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.theme);
+    return saved === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.theme, theme === "light" ? "light" : "dark");
+  } catch {}
 }
 
 function loadFailedPosters() {
@@ -126,7 +160,6 @@ function saveFailedPosters(failedMap) {
   localStorage.setItem(STORAGE_KEYS.failedPosters, JSON.stringify(failedMap));
 }
 
-// Читает старые локальные данные из браузера, чтобы предложить перенос в облако
 function readLocalBrowserData() {
   try {
     const rawCatalog = localStorage.getItem(STORAGE_KEYS.catalog);

@@ -6,6 +6,8 @@ const DEFAULT_FEATURED_USERNAME = "xzashofficial";
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+const PROFILE_COLUMNS = "id, username, display_name, avatar, bio, accent_color, neon_enabled";
+
 function mapProfileRow(row) {
   if (!row) return null;
   return {
@@ -14,6 +16,10 @@ function mapProfileRow(row) {
     name: row.display_name || row.username,
     avatar: row.avatar || "🎬",
     bio: row.bio || "",
+    accentColor: /^#[0-9a-f]{6}$/i.test(row.accent_color || "")
+      ? row.accent_color
+      : DEFAULT_ACCENT_COLOR,
+    neonEnabled: row.neon_enabled !== false,
   };
 }
 
@@ -47,7 +53,7 @@ async function dbGetProfileByUsername(username) {
 
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, display_name, avatar, bio")
+    .select(PROFILE_COLUMNS)
     .eq("username", clean)
     .maybeSingle();
 
@@ -58,7 +64,7 @@ async function dbGetProfileByUsername(username) {
 async function dbGetProfileById(userId) {
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, display_name, avatar, bio")
+    .select(PROFILE_COLUMNS)
     .eq("id", userId)
     .maybeSingle();
 
@@ -67,15 +73,42 @@ async function dbGetProfileById(userId) {
 }
 
 async function dbUpdateProfile(userId, updates) {
+  const payload = {
+    display_name: updates.name,
+    avatar: updates.avatar,
+    bio: updates.bio,
+  };
+  if (typeof updates.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(updates.accentColor)) {
+    payload.accent_color = updates.accentColor.toLowerCase();
+  }
+  if (typeof updates.neonEnabled === "boolean") {
+    payload.neon_enabled = updates.neonEnabled;
+  }
+
+  const { data, error } = await sb
+    .from("profiles")
+    .update(payload)
+    .eq("id", userId)
+    .select(PROFILE_COLUMNS)
+    .single();
+
+  if (error) throw error;
+  return mapProfileRow(data);
+}
+
+async function dbUpdateProfileAppearance(userId, accentColor, neonEnabled) {
+  const safeColor = /^#[0-9a-f]{6}$/i.test(accentColor || "")
+    ? accentColor.toLowerCase()
+    : DEFAULT_ACCENT_COLOR;
+
   const { data, error } = await sb
     .from("profiles")
     .update({
-      display_name: updates.name,
-      avatar: updates.avatar,
-      bio: updates.bio,
+      accent_color: safeColor,
+      neon_enabled: Boolean(neonEnabled),
     })
     .eq("id", userId)
-    .select("id, username, display_name, avatar, bio")
+    .select(PROFILE_COLUMNS)
     .single();
 
   if (error) throw error;
@@ -187,13 +220,14 @@ async function dbDeleteNote(noteId) {
   if (error) throw error;
 }
 
-// Полная загрузка данных в облако (для переноса из браузера и импорта JSON)
 async function dbReplaceAllUserData(userId, payload) {
   if (payload.profile) {
     await dbUpdateProfile(userId, {
       name: String(payload.profile.name || DEFAULT_PROFILE.name).slice(0, 40),
       avatar: String(payload.profile.avatar || DEFAULT_PROFILE.avatar).slice(0, 4),
       bio: String(payload.profile.bio || "").slice(0, 140),
+      accentColor: payload.profile.accentColor,
+      neonEnabled: payload.profile.neonEnabled,
     });
   }
 

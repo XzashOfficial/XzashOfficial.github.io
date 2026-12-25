@@ -6,6 +6,7 @@ let isOwner = false;
 let catalog = createEmptyCatalog();
 let notes = [];
 let failedPosters = loadFailedPosters();
+let currentTheme = loadSavedTheme();
 
 let activeTab = "movies";
 let activeStatusFilter = "all";
@@ -15,7 +16,18 @@ let activeViewItem = null;
 let activeViewNote = null;
 const inFlightPosterIds = new Set();
 
-// Верхняя панель и экраны
+// Верхняя панель, тема и цвет
+const themeToggleBtn = document.getElementById("themeToggleBtn");
+const colorPickerWrap = document.getElementById("colorPickerWrap");
+const openColorBtn = document.getElementById("openColorBtn");
+const colorPopover = document.getElementById("colorPopover");
+const colorSaveStatus = document.getElementById("colorSaveStatus");
+const colorSwatches = document.getElementById("colorSwatches");
+const customColorInput = document.getElementById("customColorInput");
+const customColorHex = document.getElementById("customColorHex");
+const resetColorBtn = document.getElementById("resetColorBtn");
+const neonToggleCheckbox = document.getElementById("neonToggleCheckbox");
+
 const myProfileBtn = document.getElementById("myProfileBtn");
 const shareProfileBtn = document.getElementById("shareProfileBtn");
 const openStatsBtn = document.getElementById("openStatsBtn");
@@ -164,6 +176,115 @@ function isSafeUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url.trim());
 }
 
+function isValidHex(hex) {
+  return typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex.trim());
+}
+
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+function shiftBrightness(hex, amount) {
+  const { r, g, b } = hexToRgb(hex);
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const toHex = (v) => clamp(v).toString(16).padStart(2, "0");
+  return `#${toHex(r + amount)}${toHex(g + amount)}${toHex(b + amount)}`;
+}
+
+// Автоподбор цвета текста (белый или тёмный) на кнопках выбранного цвета
+function getContrastTextColor(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.66 ? "#0c0e14" : "#ffffff";
+}
+
+function applyTheme(theme) {
+  currentTheme = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = currentTheme;
+  themeToggleBtn.textContent = currentTheme === "light" ? "🌙" : "☀️";
+  themeToggleBtn.title =
+    currentTheme === "light" ? "Включить тёмную тему" : "Включить светлую тему";
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", currentTheme === "light" ? "#f3f5fb" : "#0c0e14");
+  }
+  saveTheme(currentTheme);
+}
+
+function applyProfileAppearance(accentColor = DEFAULT_ACCENT_COLOR, neonEnabled = true) {
+  const safeHex = isValidHex(accentColor) ? accentColor.toLowerCase() : DEFAULT_ACCENT_COLOR;
+  const { r, g, b } = hexToRgb(safeHex);
+  const hoverHex = shiftBrightness(safeHex, currentTheme === "light" ? -18 : 22);
+  const textHex = getContrastTextColor(safeHex);
+
+  const root = document.documentElement;
+  root.style.setProperty("--accent", safeHex);
+  root.style.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
+  root.style.setProperty("--accent-hover", hoverHex);
+  root.style.setProperty("--accent-text", textHex);
+  root.dataset.neon = neonEnabled ? "on" : "off";
+
+  customColorInput.value = safeHex;
+  customColorHex.textContent = safeHex.toUpperCase();
+  neonToggleCheckbox.checked = Boolean(neonEnabled);
+
+  colorSwatches.querySelectorAll(".color-swatch-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.hex === safeHex);
+  });
+}
+
+function renderColorSwatches() {
+  colorSwatches.innerHTML = NEON_PRESETS.map(
+    (preset) => `
+      <button
+        type="button"
+        class="color-swatch-btn"
+        data-hex="${preset.hex}"
+        title="${escapeHtml(preset.name)}"
+        style="background: ${preset.hex}; color: ${preset.hex};"
+      ></button>
+    `
+  ).join("");
+}
+
+let appearanceStatusTimer = null;
+async function persistAppearance(accentColor, neonEnabled) {
+  if (!isOwner || !currentUser || !viewedProfile) return;
+
+  const safeHex = isValidHex(accentColor) ? accentColor.toLowerCase() : DEFAULT_ACCENT_COLOR;
+  viewedProfile.accentColor = safeHex;
+  viewedProfile.neonEnabled = Boolean(neonEnabled);
+  if (currentUserProfile) {
+    currentUserProfile.accentColor = safeHex;
+    currentUserProfile.neonEnabled = Boolean(neonEnabled);
+  }
+
+  colorSaveStatus.textContent = "Сохраняю...";
+  colorSaveStatus.classList.remove("saved");
+
+  try {
+    const updated = await dbUpdateProfileAppearance(currentUser.id, safeHex, neonEnabled);
+    viewedProfile = updated;
+    currentUserProfile = updated;
+    colorSaveStatus.textContent = "✓ Сохранено";
+    colorSaveStatus.classList.add("saved");
+    clearTimeout(appearanceStatusTimer);
+    appearanceStatusTimer = setTimeout(() => {
+      colorSaveStatus.textContent = "Для всех гостей";
+      colorSaveStatus.classList.remove("saved");
+    }, 1800);
+  } catch {
+    colorSaveStatus.textContent = "Ошибка сохранения";
+    colorSaveStatus.classList.remove("saved");
+  }
+}
+
 function normalizeTitleKey(title) {
   return String(title || "").trim().toLowerCase();
 }
@@ -250,6 +371,10 @@ function updateTopBar() {
   const hasViewed = Boolean(viewedProfile);
   shareProfileBtn.classList.toggle("hidden", !hasViewed);
   openStatsBtn.classList.toggle("hidden", !hasViewed);
+  colorPickerWrap.classList.toggle("hidden", !isOwner);
+  if (!isOwner) {
+    colorPopover.classList.add("hidden");
+  }
 
   if (currentUser && currentUserProfile) {
     openAuthBtn.classList.add("hidden");
@@ -299,6 +424,8 @@ function updatePosterPreview(url) {
 
 function renderProfile() {
   if (!viewedProfile) return;
+
+  applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
 
   document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Профиль`;
   avatarBtn.textContent = viewedProfile.avatar || "🎬";
@@ -520,7 +647,6 @@ async function hydrateMissingPosters(category, items) {
     if (posterUrl) {
       item.poster = posterUrl;
       clearPosterFailed(item.id);
-      // Сохраняем найденный постер в Supabase только если это наш профиль
       if (isOwner) {
         dbUpdateMediaItem(item.id, { poster: posterUrl }).catch(() => {});
       }
@@ -893,7 +1019,7 @@ function openNoteViewModal(note) {
   openModal(noteViewModal);
 }
 
-// --- Модалки редактирования (только для владельца) ---
+// --- Модалки редактирования ---
 function openItemModal(item = null) {
   if (!isOwner) return;
   const cfg = CATEGORY_CONFIG[activeTab];
@@ -996,6 +1122,7 @@ async function loadProfileView(targetUsername = "") {
       if (!loadedProfile) {
         viewedProfile = null;
         isOwner = false;
+        applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
         updateTopBar();
         showStatusScreen(
           "🔎",
@@ -1015,6 +1142,7 @@ async function loadProfileView(targetUsername = "") {
       if (!loadedProfile) {
         viewedProfile = null;
         isOwner = false;
+        applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
         updateTopBar();
         showStatusScreen(
           "🎬",
@@ -1042,6 +1170,7 @@ async function loadProfileView(targetUsername = "") {
     console.error(err);
     viewedProfile = null;
     isOwner = false;
+    applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
     updateTopBar();
     showStatusScreen(
       "⚠️",
@@ -1053,6 +1182,10 @@ async function loadProfileView(targetUsername = "") {
 }
 
 async function initApp() {
+  renderColorSwatches();
+  applyTheme(currentTheme);
+  applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
+
   try {
     currentUser = await authGetCurrentUser();
     if (currentUser) {
@@ -1072,7 +1205,7 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
@@ -1120,7 +1253,60 @@ async function importBackupFile(file) {
   }
 }
 
-// --- Обработчики событий ---
+// --- События темы и цвета профиля ---
+themeToggleBtn.addEventListener("click", () => {
+  applyTheme(currentTheme === "dark" ? "light" : "dark");
+  if (viewedProfile) {
+    applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
+  }
+});
+
+openColorBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  colorPopover.classList.toggle("hidden");
+});
+
+document.addEventListener("click", (e) => {
+  if (!colorPopover.classList.contains("hidden") && !colorPickerWrap.contains(e.target)) {
+    colorPopover.classList.add("hidden");
+  }
+});
+
+colorSwatches.addEventListener("click", (e) => {
+  const btn = e.target.closest(".color-swatch-btn");
+  if (!btn || !isOwner) return;
+  const hex = btn.dataset.hex;
+  applyProfileAppearance(hex, neonToggleCheckbox.checked);
+  persistAppearance(hex, neonToggleCheckbox.checked);
+});
+
+// Мгновенный предпросмотр при перетаскивании палитры
+customColorInput.addEventListener("input", () => {
+  if (!isOwner) return;
+  applyProfileAppearance(customColorInput.value, neonToggleCheckbox.checked);
+});
+
+// Сохранение в Supabase, когда отпустил выбор цвета
+customColorInput.addEventListener("change", () => {
+  if (!isOwner) return;
+  persistAppearance(customColorInput.value, neonToggleCheckbox.checked);
+});
+
+resetColorBtn.addEventListener("click", () => {
+  if (!isOwner) return;
+  applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
+  persistAppearance(DEFAULT_ACCENT_COLOR, true);
+});
+
+neonToggleCheckbox.addEventListener("change", () => {
+  if (!isOwner) return;
+  const hex = customColorInput.value;
+  const enabled = neonToggleCheckbox.checked;
+  applyProfileAppearance(hex, enabled);
+  persistAppearance(hex, enabled);
+});
+
+// --- Обработчики остальных событий ---
 statusViewActions.addEventListener("click", (e) => {
   if (e.target.id === "statusRegisterBtn") openAuthModal("register");
   if (e.target.id === "statusLoginBtn") openAuthModal("login");
@@ -1207,7 +1393,6 @@ authForm.addEventListener("submit", async (e) => {
   }
 });
 
-// Перенос локальных записей из браузера в облако
 migrateLocalBtn.addEventListener("click", async () => {
   const localData = readLocalBrowserData();
   if (!localData || !isOwner || !currentUser) return;
@@ -1232,7 +1417,6 @@ dismissMigrationBtn.addEventListener("click", () => {
   migrationBanner.classList.add("hidden");
 });
 
-// Переключение вкладок
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
@@ -1258,7 +1442,6 @@ genreFilter.addEventListener("change", renderCatalog);
 sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
 
-// Клик по карточке (просмотр) или смена статуса в 1 клик (только владелец)
 itemsGrid.addEventListener("click", async (e) => {
   const statusBtn = e.target.closest("[data-status-toggle]");
   if (statusBtn && isOwner) {
@@ -1411,7 +1594,6 @@ deleteItemBtn.addEventListener("click", async () => {
   }
 });
 
-// События заметок
 notesSearchInput.addEventListener("input", renderNotes);
 addNoteBtn.addEventListener("click", () => openNoteModal());
 
@@ -1481,7 +1663,6 @@ deleteNoteBtn.addEventListener("click", async () => {
   }
 });
 
-// События профиля и резервной копии
 [avatarBtn, profileName, profileBio].forEach((el) =>
   el.addEventListener("click", openProfileModal)
 );
@@ -1527,7 +1708,6 @@ importFileInput.addEventListener("change", async () => {
   importFileInput.value = "";
 });
 
-// Статистика и закрытие модалок
 [openStatsBtn, document.getElementById("quickStatsMore")].forEach((btn) =>
   btn.addEventListener("click", () => {
     statsViewMode = "current";
@@ -1555,6 +1735,7 @@ document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    colorPopover.classList.add("hidden");
     [authModal, itemViewModal, noteViewModal, itemModal, noteModal, profileModal, statsModal].forEach(
       closeModal
     );
