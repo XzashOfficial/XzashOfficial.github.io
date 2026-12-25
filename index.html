@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark" data-neon="on">
+<html lang="en" data-theme="dark" data-neon="on">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>XzashOfficial — Профиль</title>
-  <meta name="description" content="Личный каталог фильмов, сериалов, игр, книг и честных оценок." />
+  <title>XzashOfficial — Profile</title>
+  <meta name="description" content="Personal catalog of movies, TV shows, games, books, and honest ratings." />
   <meta name="theme-color" content="#0c0e14" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="XzashOfficial — Личный медиа-каталог" />
-  <meta property="og:description" content="Личный каталог фильмов, сериалов, игр, книг и честных оценок." />
+  <meta property="og:title" content="XzashOfficial — Personal Media Diary" />
+  <meta property="og:description" content="Personal catalog of movies, TV shows, games, books, and honest ratings." />
   <meta property="og:url" content="https://xzashofficial.github.io/" />
 
   <link
@@ -19,39 +19,38 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- Верхняя панель управления -->
+  <!-- Top bar -->
   <div class="top-bar">
-    <!-- Переключатель темы и палитра цвета профиля -->
     <div class="appearance-controls">
-      <button class="top-pill-btn icon-pill-btn" id="themeToggleBtn" title="Переключить тёмную / светлую тему">
+      <button class="top-pill-btn icon-pill-btn" id="themeToggleBtn" title="Toggle dark / light theme">
         ☀️
       </button>
 
       <div class="color-picker-wrap hidden" id="colorPickerWrap">
-        <button class="top-pill-btn color-trigger-btn" id="openColorBtn" title="Цвет и неон профиля">
+        <button class="top-pill-btn color-trigger-btn" id="openColorBtn" title="Profile color & neon">
           <span class="color-swatch-dot" id="colorTriggerDot"></span>
-          <span>Цвет</span>
+          <span>Color</span>
         </button>
 
         <div class="color-popover hidden" id="colorPopover">
           <div class="color-popover-head">
-            <span>Стиль профиля</span>
-            <span class="color-save-status" id="colorSaveStatus">Для всех гостей</span>
+            <span>Profile Style</span>
+            <span class="color-save-status" id="colorSaveStatus">Visible to guests</span>
           </div>
 
           <div class="color-swatches" id="colorSwatches"></div>
 
           <div class="custom-color-row">
-            <label class="custom-color-label" title="Выбрать любой цвет из палитры">
+            <label class="custom-color-label" title="Pick any color">
               <input type="color" id="customColorInput" value="#6366f1" />
-              <span>Своя палитра</span>
+              <span>Custom color</span>
             </label>
             <code class="custom-color-hex" id="customColorHex">#6366F1</code>
-            <button type="button" class="btn-link" id="resetColorBtn">Сброс</button>
+            <button type="button" class="btn-link" id="resetColorBtn">Reset</button>
           </div>
 
           <label class="neon-toggle-row">
-            <span>Неоновая окантовка</span>
+            <span>Neon outline</span>
             <input type="checkbox" id="neonToggleCheckbox" checked />
             <span class="switch-slider"></span>
           </label>
@@ -59,105 +58,104 @@
       </div>
     </div>
 
-    <button class="top-pill-btn hidden" id="myProfileBtn" title="Вернуться в свой профиль">
-      🏠 Мой профиль
+    <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
+      🏠 My Profile
     </button>
-    <button class="top-pill-btn hidden" id="shareProfileBtn" title="Скопировать ссылку на профиль">
-      🔗 Поделиться
+    <button class="top-pill-btn hidden" id="shareProfileBtn" title="Copy profile link">
+      🔗 Share
     </button>
-    <button class="top-pill-btn hidden" id="openStatsBtn" title="Подробная статистика">
-      📊 Статистика
+    <button class="top-pill-btn hidden" id="openStatsBtn" title="Detailed statistics">
+      📊 Stats
     </button>
     <button class="top-pill-btn accent" id="openAuthBtn">
-      🔐 Войти
+      🔐 Sign In
     </button>
-    <button class="top-pill-btn hidden" id="logoutBtn" title="Выйти из аккаунта">
-      Выйти
+    <button class="top-pill-btn hidden" id="logoutBtn" title="Sign out">
+      Sign Out
     </button>
   </div>
 
-  <!-- Экран загрузки / ошибки / приветствия -->
+  <!-- Loading / error / welcome screen -->
   <div class="container hidden" id="statusView">
     <div class="center-card">
       <div class="empty-icon" id="statusViewIcon">⏳</div>
-      <h2 id="statusViewTitle">Загрузка профиля...</h2>
-      <p id="statusViewText">Подключаемся к облачной базе.</p>
+      <h2 id="statusViewTitle">Loading profile...</h2>
+      <p id="statusViewText">Connecting to cloud database.</p>
       <div class="center-card-actions" id="statusViewActions"></div>
     </div>
   </div>
 
-  <!-- Основной интерфейс профиля -->
+  <!-- Main profile interface -->
   <div class="container hidden" id="profileApp">
-    <!-- Шапка профиля по центру -->
     <header class="profile-header">
       <button class="avatar-btn" id="avatarBtn">🎬</button>
       <div class="profile-identity">
         <h1 class="profile-name" id="profileName">XzashOfficial</h1>
         <div class="profile-handle" id="profileHandle">@xzashofficial</div>
-        <p class="profile-bio" id="profileBio">Личный каталог фильмов, игр, сериалов и честных оценок</p>
+        <p class="profile-bio" id="profileBio">Personal catalog of movies, games, TV shows, and honest ratings</p>
       </div>
     </header>
 
-    <!-- Предложение перенести локальные записи в облако -->
+    <!-- Local browser data migration banner -->
     <div class="migration-banner hidden" id="migrationBanner">
       <div class="migration-text">
-        <strong>Найдены локальные записи в этом браузере</strong>
-        <span id="migrationSubtext">Можно перенести их в твой облачный аккаунт в один клик.</span>
+        <strong>Local entries found in this browser</strong>
+        <span id="migrationSubtext">You can move them to your cloud account in one click.</span>
       </div>
       <div class="migration-actions">
-        <button type="button" class="btn-primary" id="migrateLocalBtn">☁️ Перенести</button>
-        <button type="button" class="btn-secondary" id="dismissMigrationBtn">Скрыть</button>
+        <button type="button" class="btn-primary" id="migrateLocalBtn">☁️ Migrate</button>
+        <button type="button" class="btn-secondary" id="dismissMigrationBtn">Dismiss</button>
       </div>
     </div>
 
-    <!-- Краткая статистика по активному разделу -->
-    <section class="quick-stats" aria-label="Краткая статистика">
+    <!-- Quick stats -->
+    <section class="quick-stats" aria-label="Quick stats">
       <div class="stat-pill">
         <span class="stat-value" id="quickCount">0</span>
-        <span class="stat-label" id="quickCountLabel">фильмов</span>
+        <span class="stat-label" id="quickCountLabel">movies</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat-pill">
         <span class="stat-value" id="quickAvg">—</span>
-        <span class="stat-label" id="quickAvgLabel">средняя</span>
+        <span class="stat-label" id="quickAvgLabel">average</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat-pill">
         <span class="stat-value" id="quickDone">0</span>
-        <span class="stat-label" id="quickDoneLabel">просмотрено</span>
+        <span class="stat-label" id="quickDoneLabel">watched</span>
       </div>
       <div class="stat-divider"></div>
-      <button class="stat-more-btn" id="quickStatsMore">Подробнее →</button>
+      <button class="stat-more-btn" id="quickStatsMore">Details →</button>
     </section>
 
-    <!-- Разделы по центру -->
+    <!-- Centered section tabs -->
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="movies">🎬 Фильмы</button>
-      <button class="tab-btn" data-tab="series">📺 Сериалы</button>
-      <button class="tab-btn" data-tab="games">🎮 Игры</button>
-      <button class="tab-btn" data-tab="books">📚 Книги</button>
-      <button class="tab-btn" data-tab="notes">📝 Заметки</button>
+      <button class="tab-btn active" data-tab="movies">🎬 Movies</button>
+      <button class="tab-btn" data-tab="series">📺 TV Shows</button>
+      <button class="tab-btn" data-tab="games">🎮 Games</button>
+      <button class="tab-btn" data-tab="books">📚 Books</button>
+      <button class="tab-btn" data-tab="notes">📝 Notes</button>
     </nav>
 
-    <!-- Универсальный раздел для Фильмов / Сериалов / Игр / Книг -->
+    <!-- Catalog section -->
     <main id="catalogSection">
       <div class="toolbar">
         <input
           type="text"
           id="searchInput"
           class="input search-input"
-          placeholder="Поиск по названию, жанру или отзыву..."
+          placeholder="Search by title, genre, or review..."
         />
         <select id="genreFilter" class="input select-input">
-          <option value="all">Все жанры</option>
+          <option value="all">All genres</option>
         </select>
         <select id="sortSelect" class="input select-input">
-          <option value="rating-desc">Сначала лучшие</option>
-          <option value="rating-asc">Сначала худшие</option>
-          <option value="year-desc">Сначала новые</option>
-          <option value="title-asc">По алфавиту</option>
+          <option value="rating-desc">Highest rated</option>
+          <option value="rating-asc">Lowest rated</option>
+          <option value="year-desc">Newest first</option>
+          <option value="title-asc">A – Z</option>
         </select>
-        <button class="btn-primary hidden" id="addItemBtn">+ Добавить</button>
+        <button class="btn-primary hidden" id="addItemBtn">+ Add</button>
       </div>
 
       <div class="status-filter-bar" id="statusFilterBar"></div>
@@ -166,49 +164,49 @@
 
       <div class="empty-state hidden" id="emptyFilterState">
         <div class="empty-icon">🔍</div>
-        <h3 id="emptyFilterTitle">Ничего не найдено</h3>
-        <p id="emptyFilterText">Попробуй изменить запрос или сбросить фильтры.</p>
+        <h3 id="emptyFilterTitle">Nothing found</h3>
+        <p id="emptyFilterText">Try changing your search or resetting filters.</p>
       </div>
     </main>
 
-    <!-- Раздел: Заметки -->
+    <!-- Notes section -->
     <section id="notesSection" class="hidden">
       <div class="toolbar">
         <input
           type="text"
           id="notesSearchInput"
           class="input search-input"
-          placeholder="Поиск по заметкам и тегам..."
+          placeholder="Search notes and tags..."
         />
-        <button class="btn-primary hidden" id="addNoteBtn">+ Новая заметка</button>
+        <button class="btn-primary hidden" id="addNoteBtn">+ New Note</button>
       </div>
 
       <div class="notes-grid" id="notesGrid"></div>
 
       <div class="empty-state hidden" id="emptyNotesState">
         <div class="empty-icon">📝</div>
-        <h3>Заметок пока нет</h3>
-        <p>Записывай мысли, подборки или идеи для следующих просмотров.</p>
+        <h3>No notes yet</h3>
+        <p>Write down thoughts, watchlists, or ideas for later.</p>
       </div>
     </section>
   </div>
 
-  <!-- Модалка входа и регистрации -->
+  <!-- Auth modal (username + password only) -->
   <div class="modal-backdrop hidden" id="authModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="authModalTitle">Вход в профиль</h2>
+        <h2 id="authModalTitle">Sign In</h2>
         <button class="modal-close" data-close="authModal">✕</button>
       </div>
 
       <div class="stats-tabs" id="authTabs">
-        <button type="button" class="stats-tab-btn active" data-auth-mode="login">Вход</button>
-        <button type="button" class="stats-tab-btn" data-auth-mode="register">Регистрация</button>
+        <button type="button" class="stats-tab-btn active" data-auth-mode="login">Sign In</button>
+        <button type="button" class="stats-tab-btn" data-auth-mode="register">Sign Up</button>
       </div>
 
       <form id="authForm" class="modal-form">
         <label class="field">
-          <span>Никнейм (латиница, цифры и _)</span>
+          <span>Username (letters, numbers, and _)</span>
           <input
             type="text"
             id="authUsername"
@@ -217,23 +215,23 @@
             minlength="3"
             maxlength="24"
             autocomplete="username"
-            placeholder="Например: xzashofficial"
+            placeholder="e.g. xzashofficial"
           />
         </label>
 
         <label class="field hidden" id="authDisplayNameField">
-          <span>Отображаемое имя (можно на русском, необязательно)</span>
+          <span>Display name (optional)</span>
           <input
             type="text"
             id="authDisplayName"
             class="input"
             maxlength="40"
-            placeholder="Например: XzashOfficial"
+            placeholder="e.g. XzashOfficial"
           />
         </label>
 
         <label class="field">
-          <span>Пароль (минимум 6 символов)</span>
+          <span>Password (min. 6 characters)</span>
           <input
             type="password"
             id="authPassword"
@@ -247,16 +245,16 @@
 
         <div class="form-error hidden" id="authError"></div>
 
-        <button type="submit" class="btn-primary full-width" id="authSubmitBtn">Войти</button>
+        <button type="submit" class="btn-primary full-width" id="authSubmitBtn">Sign In</button>
       </form>
     </div>
   </div>
 
-  <!-- Модалка просмотра карточки -->
+  <!-- Item details modal -->
   <div class="modal-backdrop hidden" id="itemViewModal">
     <div class="modal modal-wide">
       <div class="modal-header">
-        <h2 id="viewItemCategory">🎬 Фильм</h2>
+        <h2 id="viewItemCategory">🎬 Movies</h2>
         <button class="modal-close" data-close="itemViewModal">✕</button>
       </div>
       <div class="detail-layout">
@@ -273,18 +271,18 @@
       </div>
       <div class="modal-actions">
         <div class="modal-actions-right">
-          <button type="button" class="btn-secondary" data-close="itemViewModal">Закрыть</button>
-          <button type="button" class="btn-primary hidden" id="viewItemEditBtn">✏️ Редактировать</button>
+          <button type="button" class="btn-secondary" data-close="itemViewModal">Close</button>
+          <button type="button" class="btn-primary hidden" id="viewItemEditBtn">✏️ Edit</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Модалка просмотра заметки -->
+  <!-- Note details modal -->
   <div class="modal-backdrop hidden" id="noteViewModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="viewNoteTitle">Заметка</h2>
+        <h2 id="viewNoteTitle">Note</h2>
         <button class="modal-close" data-close="noteViewModal">✕</button>
       </div>
       <div class="note-view-meta">
@@ -294,122 +292,122 @@
       <p class="detail-review" id="viewNoteContent"></p>
       <div class="modal-actions">
         <div class="modal-actions-right">
-          <button type="button" class="btn-secondary" data-close="noteViewModal">Закрыть</button>
-          <button type="button" class="btn-primary hidden" id="viewNoteEditBtn">✏️ Редактировать</button>
+          <button type="button" class="btn-secondary" data-close="noteViewModal">Close</button>
+          <button type="button" class="btn-primary hidden" id="viewNoteEditBtn">✏️ Edit</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Модалка добавления / редактирования карточки каталога -->
+  <!-- Add / Edit catalog item modal -->
   <div class="modal-backdrop hidden" id="itemModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="itemModalTitle">Добавить фильм</h2>
+        <h2 id="itemModalTitle">Add Movie</h2>
         <button class="modal-close" data-close="itemModal">✕</button>
       </div>
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
 
         <label class="field">
-          <span id="itemTitleLabel">Название</span>
-          <input type="text" id="itemTitle" class="input" required placeholder="Например: Начало" />
+          <span id="itemTitleLabel">Title</span>
+          <input type="text" id="itemTitle" class="input" required placeholder="e.g. Inception" />
         </label>
 
         <div class="field-row">
           <label class="field">
-            <span>Год</span>
+            <span>Year</span>
             <input type="number" id="itemYear" class="input" min="1880" max="2035" required placeholder="2020" />
           </label>
           <label class="field">
-            <span id="itemGenreLabel">Жанр</span>
-            <input type="text" id="itemGenre" class="input" required placeholder="Фантастика" />
+            <span id="itemGenreLabel">Genre</span>
+            <input type="text" id="itemGenre" class="input" required placeholder="Sci-Fi" />
           </label>
         </div>
 
         <div class="field">
-          <span>Статус (нажми, чтобы переключить по кругу)</span>
+          <span>Status (click to cycle)</span>
           <button type="button" class="status-cycle-btn status-none modal-status-btn" id="itemStatusBtn">
             <span class="status-dot"></span>
-            <span id="itemStatusText">Без статуса</span>
+            <span id="itemStatusText">No Status</span>
           </button>
         </div>
 
         <div class="field">
-          <span>Постер / обложка (подтянется сам или вставь ссылку)</span>
+          <span>Poster / Cover (auto-fetched or paste a URL)</span>
           <div class="poster-input-row">
-            <input type="url" id="itemPoster" class="input" placeholder="Автопоиск из сети..." />
-            <button type="button" class="btn-secondary" id="findPosterBtn">🔍 Найти</button>
+            <input type="url" id="itemPoster" class="input" placeholder="Auto-search online..." />
+            <button type="button" class="btn-secondary" id="findPosterBtn">🔍 Find</button>
           </div>
           <div class="poster-preview-wrap hidden" id="posterPreviewWrap">
-            <img id="posterPreviewImg" alt="Предпросмотр постера" />
-            <button type="button" class="btn-link" id="clearPosterBtn">Очистить</button>
+            <img id="posterPreviewImg" alt="Poster preview" />
+            <button type="button" class="btn-link" id="clearPosterBtn">Clear</button>
           </div>
         </div>
 
         <label class="field">
-          <span>Оценка: <strong id="ratingValueLabel">8</strong></span>
+          <span>Rating: <strong id="ratingValueLabel">8</strong></span>
           <input type="range" id="itemRating" min="0" max="10" step="0.5" value="8" class="range-input" />
         </label>
 
         <label class="field">
-          <span>Короткий отзыв</span>
-          <textarea id="itemReview" class="input textarea" rows="3" placeholder="Впечатления, плюсы, минусы..."></textarea>
+          <span>Short review</span>
+          <textarea id="itemReview" class="input textarea" rows="3" placeholder="Impressions, pros, cons..."></textarea>
         </label>
 
         <div class="modal-actions">
-          <button type="button" class="btn-danger hidden" id="deleteItemBtn">Удалить</button>
+          <button type="button" class="btn-danger hidden" id="deleteItemBtn">Delete</button>
           <div class="modal-actions-right">
-            <button type="button" class="btn-secondary" data-close="itemModal">Отмена</button>
-            <button type="submit" class="btn-primary" id="saveItemBtn">Сохранить</button>
+            <button type="button" class="btn-secondary" data-close="itemModal">Cancel</button>
+            <button type="submit" class="btn-primary" id="saveItemBtn">Save</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Модалка добавления / редактирования заметки -->
+  <!-- Add / Edit note modal -->
   <div class="modal-backdrop hidden" id="noteModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="noteModalTitle">Новая заметка</h2>
+        <h2 id="noteModalTitle">New Note</h2>
         <button class="modal-close" data-close="noteModal">✕</button>
       </div>
       <form id="noteForm" class="modal-form">
         <input type="hidden" id="noteId" />
         <label class="field">
-          <span>Заголовок</span>
-          <input type="text" id="noteTitle" class="input" required placeholder="Например: Что посмотреть на выходных" />
+          <span>Title</span>
+          <input type="text" id="noteTitle" class="input" required placeholder="e.g. Weekend watchlist" />
         </label>
         <label class="field">
-          <span>Тег</span>
-          <input type="text" id="noteTag" class="input" placeholder="Идеи / Кино / Игры" />
+          <span>Tag</span>
+          <input type="text" id="noteTag" class="input" placeholder="Ideas / Movies / Games" />
         </label>
         <label class="field">
-          <span>Текст заметки</span>
-          <textarea id="noteContent" class="input textarea" rows="5" required placeholder="Напиши что-нибудь..."></textarea>
+          <span>Content</span>
+          <textarea id="noteContent" class="input textarea" rows="5" required placeholder="Write something..."></textarea>
         </label>
         <div class="modal-actions">
-          <button type="button" class="btn-danger hidden" id="deleteNoteBtn">Удалить</button>
+          <button type="button" class="btn-danger hidden" id="deleteNoteBtn">Delete</button>
           <div class="modal-actions-right">
-            <button type="button" class="btn-secondary" data-close="noteModal">Отмена</button>
-            <button type="submit" class="btn-primary" id="saveNoteBtn">Сохранить</button>
+            <button type="button" class="btn-secondary" data-close="noteModal">Cancel</button>
+            <button type="submit" class="btn-primary" id="saveNoteBtn">Save</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Модалка редактирования профиля -->
+  <!-- Profile settings modal -->
   <div class="modal-backdrop hidden" id="profileModal">
     <div class="modal">
       <div class="modal-header">
-        <h2>Настройка профиля</h2>
+        <h2>Profile Settings</h2>
         <button class="modal-close" data-close="profileModal">✕</button>
       </div>
       <form id="profileForm" class="modal-form">
         <label class="field">
-          <span>Аватар (эмодзи или 1–2 буквы)</span>
+          <span>Avatar (emoji or 1–2 letters)</span>
           <input type="text" id="inputAvatar" class="input" maxlength="4" required />
           <div class="emoji-presets" id="emojiPresets">
             <button type="button" class="emoji-chip">🎬</button>
@@ -421,45 +419,45 @@
           </div>
         </label>
         <label class="field">
-          <span>Имя или никнейм</span>
+          <span>Display name</span>
           <input type="text" id="inputName" class="input" maxlength="40" required />
         </label>
         <label class="field">
-          <span>Описание профиля</span>
+          <span>Bio</span>
           <textarea id="inputBio" class="input textarea" rows="2" maxlength="140"></textarea>
         </label>
         <div class="modal-actions">
           <div class="modal-actions-right">
-            <button type="button" class="btn-secondary" data-close="profileModal">Отмена</button>
-            <button type="submit" class="btn-primary" id="saveProfileBtn">Сохранить</button>
+            <button type="button" class="btn-secondary" data-close="profileModal">Cancel</button>
+            <button type="submit" class="btn-primary" id="saveProfileBtn">Save</button>
           </div>
         </div>
       </form>
 
       <div class="backup-section">
-        <div class="backup-title">Резервная копия данных</div>
+        <div class="backup-title">Data Backup</div>
         <div class="backup-actions">
-          <button type="button" class="btn-secondary" id="exportDataBtn">⬇️ Экспорт JSON</button>
-          <button type="button" class="btn-secondary" id="importDataBtn">⬆️ Импорт JSON</button>
+          <button type="button" class="btn-secondary" id="exportDataBtn">⬇️ Export JSON</button>
+          <button type="button" class="btn-secondary" id="importDataBtn">⬆️ Import JSON</button>
           <input type="file" id="importFileInput" accept="application/json,.json" class="hidden" />
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Модалка подробной статистики -->
+  <!-- Detailed stats modal -->
   <div class="modal-backdrop hidden" id="statsModal">
     <div class="modal modal-wide">
       <div class="modal-header">
-        <h2 id="statsModalTitle">Подробная статистика</h2>
+        <h2 id="statsModalTitle">Detailed Statistics</h2>
         <button class="modal-close" data-close="statsModal">✕</button>
       </div>
       <div class="stats-tabs" id="statsTabs">
         <button type="button" class="stats-tab-btn active" data-stats-mode="current" id="statsCurrentTabBtn">
-          Текущий раздел
+          Current tab
         </button>
         <button type="button" class="stats-tab-btn" data-stats-mode="all">
-          🌐 Весь профиль
+          🌐 Full Profile
         </button>
       </div>
       <div class="stats-body" id="statsBody"></div>

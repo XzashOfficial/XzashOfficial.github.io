@@ -16,7 +16,7 @@ let activeViewItem = null;
 let activeViewNote = null;
 const inFlightPosterIds = new Set();
 
-// Верхняя панель, тема и цвет
+// Top bar, theme, and color controls
 const themeToggleBtn = document.getElementById("themeToggleBtn");
 const colorPickerWrap = document.getElementById("colorPickerWrap");
 const openColorBtn = document.getElementById("openColorBtn");
@@ -41,13 +41,13 @@ const statusViewText = document.getElementById("statusViewText");
 const statusViewActions = document.getElementById("statusViewActions");
 const profileApp = document.getElementById("profileApp");
 
-// Миграция локальных данных
+// Local data migration banner
 const migrationBanner = document.getElementById("migrationBanner");
 const migrationSubtext = document.getElementById("migrationSubtext");
 const migrateLocalBtn = document.getElementById("migrateLocalBtn");
 const dismissMigrationBtn = document.getElementById("dismissMigrationBtn");
 
-// Элементы профиля и статистики
+// Profile & quick stats elements
 const avatarBtn = document.getElementById("avatarBtn");
 const profileName = document.getElementById("profileName");
 const profileHandle = document.getElementById("profileHandle");
@@ -59,11 +59,11 @@ const quickAvgLabel = document.getElementById("quickAvgLabel");
 const quickDone = document.getElementById("quickDone");
 const quickDoneLabel = document.getElementById("quickDoneLabel");
 
-// Разделы
+// Sections
 const catalogSection = document.getElementById("catalogSection");
 const notesSection = document.getElementById("notesSection");
 
-// Элементы каталога
+// Catalog elements
 const itemsGrid = document.getElementById("itemsGrid");
 const emptyFilterState = document.getElementById("emptyFilterState");
 const emptyFilterTitle = document.getElementById("emptyFilterTitle");
@@ -74,13 +74,13 @@ const sortSelect = document.getElementById("sortSelect");
 const addItemBtn = document.getElementById("addItemBtn");
 const statusFilterBar = document.getElementById("statusFilterBar");
 
-// Элементы заметок
+// Notes elements
 const notesSearchInput = document.getElementById("notesSearchInput");
 const addNoteBtn = document.getElementById("addNoteBtn");
 const notesGrid = document.getElementById("notesGrid");
 const emptyNotesState = document.getElementById("emptyNotesState");
 
-// Модалка авторизации
+// Auth modal
 const authModal = document.getElementById("authModal");
 const authModalTitle = document.getElementById("authModalTitle");
 const authTabs = document.getElementById("authTabs");
@@ -92,7 +92,7 @@ const authPasswordInput = document.getElementById("authPassword");
 const authError = document.getElementById("authError");
 const authSubmitBtn = document.getElementById("authSubmitBtn");
 
-// Модалка просмотра карточки
+// Item view modal
 const itemViewModal = document.getElementById("itemViewModal");
 const viewItemCategory = document.getElementById("viewItemCategory");
 const viewItemPoster = document.getElementById("viewItemPoster");
@@ -103,7 +103,7 @@ const viewItemStatus = document.getElementById("viewItemStatus");
 const viewItemReview = document.getElementById("viewItemReview");
 const viewItemEditBtn = document.getElementById("viewItemEditBtn");
 
-// Модалка просмотра заметки
+// Note view modal
 const noteViewModal = document.getElementById("noteViewModal");
 const viewNoteTitle = document.getElementById("viewNoteTitle");
 const viewNoteTag = document.getElementById("viewNoteTag");
@@ -111,7 +111,7 @@ const viewNoteDate = document.getElementById("viewNoteDate");
 const viewNoteContent = document.getElementById("viewNoteContent");
 const viewNoteEditBtn = document.getElementById("viewNoteEditBtn");
 
-// Модалка редактирования карточки каталога
+// Item edit modal
 const itemModal = document.getElementById("itemModal");
 const itemForm = document.getElementById("itemForm");
 const itemModalTitle = document.getElementById("itemModalTitle");
@@ -135,7 +135,7 @@ const saveItemBtn = document.getElementById("saveItemBtn");
 
 let modalCurrentStatus = "none";
 
-// Модалка заметки
+// Note edit modal
 const noteModal = document.getElementById("noteModal");
 const noteForm = document.getElementById("noteForm");
 const noteModalTitle = document.getElementById("noteModalTitle");
@@ -146,7 +146,7 @@ const noteContentInput = document.getElementById("noteContent");
 const deleteNoteBtn = document.getElementById("deleteNoteBtn");
 const saveNoteBtn = document.getElementById("saveNoteBtn");
 
-// Модалка профиля
+// Profile edit modal
 const profileModal = document.getElementById("profileModal");
 const profileForm = document.getElementById("profileForm");
 const inputAvatar = document.getElementById("inputAvatar");
@@ -157,7 +157,7 @@ const exportDataBtn = document.getElementById("exportDataBtn");
 const importDataBtn = document.getElementById("importDataBtn");
 const importFileInput = document.getElementById("importFileInput");
 
-// Модалка статистики
+// Stats modal
 const statsModal = document.getElementById("statsModal");
 const statsModalTitle = document.getElementById("statsModalTitle");
 const statsTabs = document.getElementById("statsTabs");
@@ -196,7 +196,6 @@ function shiftBrightness(hex, amount) {
   return `#${toHex(r + amount)}${toHex(g + amount)}${toHex(b + amount)}`;
 }
 
-// Автоподбор цвета текста (белый или тёмный) на кнопках выбранного цвета
 function getContrastTextColor(hex) {
   const { r, g, b } = hexToRgb(hex);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -208,7 +207,7 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = currentTheme;
   themeToggleBtn.textContent = currentTheme === "light" ? "🌙" : "☀️";
   themeToggleBtn.title =
-    currentTheme === "light" ? "Включить тёмную тему" : "Включить светлую тему";
+    currentTheme === "light" ? "Switch to dark theme" : "Switch to light theme";
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
@@ -265,22 +264,22 @@ async function persistAppearance(accentColor, neonEnabled) {
     currentUserProfile.neonEnabled = Boolean(neonEnabled);
   }
 
-  colorSaveStatus.textContent = "Сохраняю...";
+  colorSaveStatus.textContent = "Saving...";
   colorSaveStatus.classList.remove("saved");
 
   try {
     const updated = await dbUpdateProfileAppearance(currentUser.id, safeHex, neonEnabled);
     viewedProfile = updated;
     currentUserProfile = updated;
-    colorSaveStatus.textContent = "✓ Сохранено";
+    colorSaveStatus.textContent = "✓ Saved";
     colorSaveStatus.classList.add("saved");
     clearTimeout(appearanceStatusTimer);
     appearanceStatusTimer = setTimeout(() => {
-      colorSaveStatus.textContent = "Для всех гостей";
+      colorSaveStatus.textContent = "Visible to guests";
       colorSaveStatus.classList.remove("saved");
     }, 1800);
   } catch {
-    colorSaveStatus.textContent = "Ошибка сохранения";
+    colorSaveStatus.textContent = "Save failed";
     colorSaveStatus.classList.remove("saved");
   }
 }
@@ -379,7 +378,7 @@ function updateTopBar() {
   if (currentUser && currentUserProfile) {
     openAuthBtn.classList.add("hidden");
     logoutBtn.classList.remove("hidden");
-    logoutBtn.textContent = `Выйти (@${currentUserProfile.username})`;
+    logoutBtn.textContent = `Sign Out (@${currentUserProfile.username})`;
     myProfileBtn.classList.toggle("hidden", isOwner);
   } else {
     openAuthBtn.classList.remove("hidden");
@@ -399,7 +398,7 @@ function updateMigrationBanner() {
   const cloudTotal = getAllMediaItems().length + notes.length;
 
   if (!dismissed && localData && cloudTotal === 0) {
-    migrationSubtext.textContent = `Найдено записей: ${localData.totalItems}. Можно загрузить их в твой облачный профиль в один клик.`;
+    migrationSubtext.textContent = `Found ${localData.totalItems} local entries. Move them to your cloud profile in one click.`;
     migrationBanner.classList.remove("hidden");
   } else {
     migrationBanner.classList.add("hidden");
@@ -427,16 +426,16 @@ function renderProfile() {
 
   applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
 
-  document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Профиль`;
+  document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Profile`;
   avatarBtn.textContent = viewedProfile.avatar || "🎬";
   profileName.textContent = viewedProfile.name || viewedProfile.username;
   profileHandle.textContent = `@${viewedProfile.username}`;
   profileBio.textContent =
-    viewedProfile.bio || (isOwner ? "Нажми, чтобы добавить описание" : "");
+    viewedProfile.bio || (isOwner ? "Click to add a bio" : "");
 
   [avatarBtn, profileName, profileBio].forEach((el) => {
     el.classList.toggle("readonly", !isOwner);
-    el.title = isOwner ? "Нажми, чтобы настроить профиль" : "";
+    el.title = isOwner ? "Click to edit profile" : "";
   });
 
   addItemBtn.classList.toggle("hidden", !isOwner);
@@ -461,11 +460,11 @@ function renderQuickStats() {
     const doneTotal = allMedia.filter((item) => item.status === "done").length;
 
     quickCount.textContent = notes.length;
-    quickCountLabel.textContent = "заметок";
+    quickCountLabel.textContent = "notes";
     quickAvg.textContent = allMedia.length;
-    quickAvgLabel.textContent = "в каталоге";
+    quickAvgLabel.textContent = "in catalog";
     quickDone.textContent = doneTotal;
-    quickDoneLabel.textContent = "завершено";
+    quickDoneLabel.textContent = "completed";
     return;
   }
 
@@ -480,7 +479,7 @@ function renderQuickStats() {
   quickCount.textContent = list.length;
   quickCountLabel.textContent = cfg.countLabel;
   quickAvg.textContent = avg;
-  quickAvgLabel.textContent = "средняя";
+  quickAvgLabel.textContent = "average";
   quickDone.textContent = doneCount;
   quickDoneLabel.textContent = cfg.doneLabel;
 }
@@ -488,7 +487,7 @@ function renderQuickStats() {
 function renderStatusFilters() {
   const cfg = CATEGORY_CONFIG[activeTab];
   const pills = [
-    { key: "all", label: "Все", dotClass: "" },
+    { key: "all", label: "All", dotClass: "" },
     ...STATUS_ORDER.map((statusKey) => ({
       key: statusKey,
       label: cfg.statuses[statusKey],
@@ -517,7 +516,7 @@ function renderGenreFilter() {
   const current = genreFilter.value;
   const genres = [...new Set(list.map((m) => (m.genre || "").trim()).filter(Boolean))].sort();
   genreFilter.innerHTML =
-    '<option value="all">Все жанры</option>' +
+    '<option value="all">All genres</option>' +
     genres.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
 
   genreFilter.value = genres.includes(current) ? current : "all";
@@ -547,25 +546,25 @@ function renderCatalog() {
     if (sortMode === "rating-desc" || sortMode === "rating-asc") {
       const ra = Number(a.rating) || 0;
       const rb = Number(b.rating) || 0;
-      if (ra === 0 && rb === 0) return a.title.localeCompare(b.title, "ru");
+      if (ra === 0 && rb === 0) return a.title.localeCompare(b.title, "en");
       if (ra === 0) return 1;
       if (rb === 0) return -1;
       return sortMode === "rating-desc" ? rb - ra : ra - rb;
     }
     if (sortMode === "year-desc") return (b.year || 0) - (a.year || 0);
-    return a.title.localeCompare(b.title, "ru");
+    return a.title.localeCompare(b.title, "en");
   });
 
   if (!filtered.length) {
     itemsGrid.innerHTML = "";
     if (!list.length) {
-      emptyFilterTitle.textContent = `В разделе «${cfg.name}» пока пусто`;
+      emptyFilterTitle.textContent = `No entries in ${cfg.name} yet`;
       emptyFilterText.textContent = isOwner
-        ? "Нажми кнопку «+ Добавить», чтобы создать первую запись."
-        : "Пользователь ещё не добавил записи в этот раздел.";
+        ? `Click "${cfg.addBtn}" to create your first entry.`
+        : "This user hasn't added anything here yet.";
     } else {
-      emptyFilterTitle.textContent = "Ничего не найдено";
-      emptyFilterText.textContent = "Попробуй изменить запрос или сбросить фильтры.";
+      emptyFilterTitle.textContent = "Nothing found";
+      emptyFilterText.textContent = "Try changing your search or resetting filters.";
     }
     emptyFilterState.classList.remove("hidden");
     return;
@@ -582,7 +581,7 @@ function renderCatalog() {
             type="button"
             class="status-cycle-btn status-${status}"
             data-status-toggle="${escapeHtml(item.id)}"
-            title="Нажми, чтобы сменить статус"
+            title="Click to cycle status"
           >
             <span class="status-dot"></span>
             <span>${escapeHtml(getStatusLabel(activeTab, status))}</span>
@@ -726,10 +725,10 @@ function renderActiveView() {
 function renderCategoryStats(categoryKey) {
   const cfg = CATEGORY_CONFIG[categoryKey];
   const list = catalog[categoryKey] || [];
-  statsModalTitle.textContent = `Статистика: ${cfg.icon} ${cfg.name}`;
+  statsModalTitle.textContent = `Stats: ${cfg.icon} ${cfg.name}`;
 
   if (!list.length) {
-    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">В разделе «${cfg.name}» пока пусто.</p>`;
+    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">No entries in ${escapeHtml(cfg.name)} yet.</p>`;
     return;
   }
 
@@ -759,12 +758,12 @@ function renderCategoryStats(categoryKey) {
 
   statsBody.innerHTML = `
     <div class="stats-grid">
-      <div class="stats-box"><strong>${count}</strong><span>Всего в разделе</span></div>
-      <div class="stats-box"><strong>${avg}</strong><span>Средняя оценка</span></div>
-      <div class="stats-box"><strong>${statusCounts.find((s) => s.key === "done").count}</strong><span>${cfg.doneLabel}</span></div>
+      <div class="stats-box"><strong>${count}</strong><span>Total in tab</span></div>
+      <div class="stats-box"><strong>${avg}</strong><span>Average rating</span></div>
+      <div class="stats-box"><strong>${statusCounts.find((s) => s.key === "done").count}</strong><span>${escapeHtml(cfg.doneLabel)}</span></div>
     </div>
 
-    <div class="stats-section-title">По статусам</div>
+    <div class="stats-section-title">By status</div>
     ${statusCounts
       .map((s) => {
         const pct = Math.round((s.count / count) * 100);
@@ -778,7 +777,7 @@ function renderCategoryStats(categoryKey) {
       })
       .join("")}
 
-    <div class="stats-section-title">Популярные жанры</div>
+    <div class="stats-section-title">Top genres</div>
     ${topGenres
       .map(([genre, num]) => {
         const pct = Math.round((num / count) * 100);
@@ -795,17 +794,17 @@ function renderCategoryStats(categoryKey) {
     ${
       best
         ? `
-      <div class="stats-section-title">Крайности</div>
+      <div class="stats-section-title">Highlights</div>
       <div class="extremes-grid">
         <div class="extreme-card">
-          <small>🏆 Лучшее</small>
+          <small>🏆 Highest rated</small>
           <strong>${escapeHtml(best.title)} (${best.rating}/10)</strong>
         </div>
         ${
           worst
             ? `
           <div class="extreme-card">
-            <small>📉 Ниже всего</small>
+            <small>📉 Lowest rated</small>
             <strong>${escapeHtml(worst.title)} (${worst.rating}/10)</strong>
           </div>
         `
@@ -819,23 +818,23 @@ function renderCategoryStats(categoryKey) {
 }
 
 function renderNotesStats() {
-  statsModalTitle.textContent = "Статистика: 📝 Заметки";
+  statsModalTitle.textContent = "Stats: 📝 Notes";
 
   if (!notes.length) {
-    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">Заметок пока нет.</p>`;
+    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">No notes yet.</p>`;
     return;
   }
 
   const tagCounts = {};
   notes.forEach((n) => {
-    const tag = (n.tag || "").trim() || "Без тега";
+    const tag = (n.tag || "").trim() || "Untagged";
     tagCounts[tag] = (tagCounts[tag] || 0) + 1;
   });
   const topTags = Object.entries(tagCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
 
-  const uniqueTags = Object.keys(tagCounts).filter((t) => t !== "Без тега").length;
+  const uniqueTags = Object.keys(tagCounts).filter((t) => t !== "Untagged").length;
   const totalWords = notes.reduce(
     (sum, n) => sum + ((n.content || "").trim().split(/\s+/).filter(Boolean).length),
     0
@@ -843,12 +842,12 @@ function renderNotesStats() {
 
   statsBody.innerHTML = `
     <div class="stats-grid">
-      <div class="stats-box"><strong>${notes.length}</strong><span>Всего заметок</span></div>
-      <div class="stats-box"><strong>${uniqueTags}</strong><span>Уникальных тегов</span></div>
-      <div class="stats-box"><strong>${totalWords}</strong><span>Слов написано</span></div>
+      <div class="stats-box"><strong>${notes.length}</strong><span>Total notes</span></div>
+      <div class="stats-box"><strong>${uniqueTags}</strong><span>Unique tags</span></div>
+      <div class="stats-box"><strong>${totalWords}</strong><span>Words written</span></div>
     </div>
 
-    <div class="stats-section-title">По тегам</div>
+    <div class="stats-section-title">By tags</div>
     ${topTags
       .map(([tag, num]) => {
         const pct = Math.round((num / notes.length) * 100);
@@ -865,12 +864,12 @@ function renderNotesStats() {
 }
 
 function renderGlobalStats() {
-  statsModalTitle.textContent = "Общая статистика профиля";
+  statsModalTitle.textContent = "Overall Profile Stats";
   const allMedia = getAllMediaItems();
   const totalMedia = allMedia.length;
 
   if (!totalMedia && !notes.length) {
-    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">Профиль пока пуст.</p>`;
+    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">This profile is empty.</p>`;
     return;
   }
 
@@ -897,12 +896,12 @@ function renderGlobalStats() {
 
   statsBody.innerHTML = `
     <div class="stats-grid">
-      <div class="stats-box"><strong>${totalMedia}</strong><span>Всего в каталоге</span></div>
-      <div class="stats-box"><strong>${avg}</strong><span>Общая средняя</span></div>
-      <div class="stats-box"><strong>${doneTotal}</strong><span>Завершено</span></div>
+      <div class="stats-box"><strong>${totalMedia}</strong><span>Total in catalog</span></div>
+      <div class="stats-box"><strong>${avg}</strong><span>Overall average</span></div>
+      <div class="stats-box"><strong>${doneTotal}</strong><span>Completed</span></div>
     </div>
 
-    <div class="stats-section-title">По разделам (и заметок: ${notes.length})</div>
+    <div class="stats-section-title">By section (plus ${notes.length} notes)</div>
     ${categoryRows
       .map((row) => {
         const pct = totalMedia ? Math.round((row.count / totalMedia) * 100) : 0;
@@ -916,7 +915,7 @@ function renderGlobalStats() {
       })
       .join("")}
 
-    <div class="stats-section-title">По статусам во всём каталоге</div>
+    <div class="stats-section-title">By status across catalog</div>
     ${statusCounts
       .map((s) => {
         const pct = totalMedia ? Math.round((s.count / totalMedia) * 100) : 0;
@@ -933,17 +932,17 @@ function renderGlobalStats() {
     ${
       best
         ? `
-      <div class="stats-section-title">Крайности всего профиля</div>
+      <div class="stats-section-title">Profile highlights</div>
       <div class="extremes-grid">
         <div class="extreme-card">
-          <small>🏆 Высшая оценка</small>
+          <small>🏆 Top rated</small>
           <strong>${escapeHtml(best.title)} (${best.rating}/10)</strong>
         </div>
         ${
           worst
             ? `
           <div class="extreme-card">
-            <small>📉 Ниже всего</small>
+            <small>📉 Lowest rated</small>
             <strong>${escapeHtml(worst.title)} (${worst.rating}/10)</strong>
           </div>
         `
@@ -959,7 +958,7 @@ function renderGlobalStats() {
 function renderDetailedStats() {
   statsCurrentTabBtn.textContent =
     activeTab === "notes"
-      ? "📝 Заметки"
+      ? "📝 Notes"
       : `${CATEGORY_CONFIG[activeTab].icon} ${CATEGORY_CONFIG[activeTab].name}`;
 
   statsTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
@@ -975,7 +974,7 @@ function renderDetailedStats() {
   }
 }
 
-// --- Окна просмотра карточек и заметок ---
+// --- Detail view modals ---
 function openItemViewModal(item) {
   activeViewItem = item;
   const cfg = CATEGORY_CONFIG[activeTab];
@@ -985,12 +984,12 @@ function openItemViewModal(item) {
   viewItemTitle.textContent = item.title;
   viewItemMeta.textContent = `${item.year} · ${item.genre}`;
   viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
-  viewItemRating.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Без оценки";
+  viewItemRating.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
 
   viewItemStatus.className = `status-badge status-${status}`;
   viewItemStatus.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, status))}</span>`;
 
-  viewItemReview.textContent = item.review || "Отзыв пока не добавлен.";
+  viewItemReview.textContent = item.review || "No review added yet.";
   viewItemEditBtn.classList.toggle("hidden", !isOwner);
 
   if (isSafeUrl(item.poster)) {
@@ -1019,7 +1018,7 @@ function openNoteViewModal(note) {
   openModal(noteViewModal);
 }
 
-// --- Модалки редактирования ---
+// --- Edit modals ---
 function openItemModal(item = null) {
   if (!isOwner) return;
   const cfg = CATEGORY_CONFIG[activeTab];
@@ -1037,7 +1036,7 @@ function openItemModal(item = null) {
     updatePosterPreview(item.poster || "");
     updateModalStatusUI(item.status || "none");
     itemRatingInput.value = item.rating ?? 0;
-    ratingValueLabel.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Без оценки";
+    ratingValueLabel.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
     itemReviewInput.value = item.review || "";
     deleteItemBtn.classList.remove("hidden");
   } else {
@@ -1049,7 +1048,7 @@ function openItemModal(item = null) {
     updatePosterPreview("");
     updateModalStatusUI("plan");
     itemRatingInput.value = 0;
-    ratingValueLabel.textContent = "Без оценки";
+    ratingValueLabel.textContent = "Unrated";
     deleteItemBtn.classList.add("hidden");
   }
   openModal(itemModal);
@@ -1058,14 +1057,14 @@ function openItemModal(item = null) {
 function openNoteModal(note = null) {
   if (!isOwner) return;
   if (note) {
-    noteModalTitle.textContent = "Редактировать заметку";
+    noteModalTitle.textContent = "Edit Note";
     noteIdInput.value = note.id;
     noteTitleInput.value = note.title;
     noteTagInput.value = note.tag || "";
     noteContentInput.value = note.content || "";
     deleteNoteBtn.classList.remove("hidden");
   } else {
-    noteModalTitle.textContent = "Новая заметка";
+    noteModalTitle.textContent = "New Note";
     noteForm.reset();
     noteIdInput.value = "";
     deleteNoteBtn.classList.add("hidden");
@@ -1081,7 +1080,7 @@ function openProfileModal() {
   openModal(profileModal);
 }
 
-// --- Авторизация ---
+// --- Auth ---
 function setAuthMode(mode) {
   authMode = mode;
   authError.classList.add("hidden");
@@ -1090,15 +1089,15 @@ function setAuthMode(mode) {
   });
 
   if (mode === "register") {
-    authModalTitle.textContent = "Создать профиль";
+    authModalTitle.textContent = "Create Profile";
     authDisplayNameField.classList.remove("hidden");
     authPasswordInput.autocomplete = "new-password";
-    authSubmitBtn.textContent = "Зарегистрироваться";
+    authSubmitBtn.textContent = "Sign Up";
   } else {
-    authModalTitle.textContent = "Вход в профиль";
+    authModalTitle.textContent = "Sign In";
     authDisplayNameField.classList.add("hidden");
     authPasswordInput.autocomplete = "current-password";
-    authSubmitBtn.textContent = "Войти";
+    authSubmitBtn.textContent = "Sign In";
   }
 }
 
@@ -1109,9 +1108,9 @@ function openAuthModal(mode = "login") {
   setTimeout(() => authUsernameInput.focus(), 50);
 }
 
-// --- Загрузка профиля из Supabase ---
+// --- Load profile from Supabase ---
 async function loadProfileView(targetUsername = "") {
-  showStatusScreen("⏳", "Загрузка профиля...", "Подключаемся к облачной базе.");
+  showStatusScreen("⏳", "Loading profile...", "Connecting to cloud database.");
 
   try {
     let loadedProfile = null;
@@ -1126,11 +1125,11 @@ async function loadProfileView(targetUsername = "") {
         updateTopBar();
         showStatusScreen(
           "🔎",
-          `Профиль @${requested} не найден`,
-          "Проверь ссылку или создай свой собственный медиа-профиль.",
+          `Profile @${requested} not found`,
+          "Check the link or create your own media profile.",
           `
-            <button type="button" class="btn-primary" id="statusRegisterBtn">Создать аккаунт</button>
-            <button type="button" class="btn-secondary" id="statusHomeBtn">На главную</button>
+            <button type="button" class="btn-primary" id="statusRegisterBtn">Create Account</button>
+            <button type="button" class="btn-secondary" id="statusHomeBtn">Go Home</button>
           `
         );
         return;
@@ -1146,11 +1145,11 @@ async function loadProfileView(targetUsername = "") {
         updateTopBar();
         showStatusScreen(
           "🎬",
-          "Добро пожаловать!",
-          `Зарегистрируй первый профиль (например, @${DEFAULT_FEATURED_USERNAME}), чтобы запустить свой облачный медиа-дневник.`,
+          "Welcome!",
+          `Register the first profile (e.g. @${DEFAULT_FEATURED_USERNAME}) to launch your cloud media diary.`,
           `
-            <button type="button" class="btn-primary" id="statusRegisterBtn">Создать профиль</button>
-            <button type="button" class="btn-secondary" id="statusLoginBtn">Войти</button>
+            <button type="button" class="btn-primary" id="statusRegisterBtn">Create Profile</button>
+            <button type="button" class="btn-secondary" id="statusLoginBtn">Sign In</button>
           `
         );
         return;
@@ -1174,9 +1173,9 @@ async function loadProfileView(targetUsername = "") {
     updateTopBar();
     showStatusScreen(
       "⚠️",
-      "Ошибка подключения к базе",
-      err?.message || "Не удалось загрузить данные из Supabase. Попробуй обновить страницу.",
-      `<button type="button" class="btn-primary" id="statusRetryBtn">Повторить</button>`
+      "Database connection error",
+      err?.message || "Failed to load data from Supabase. Please refresh the page.",
+      `<button type="button" class="btn-primary" id="statusRetryBtn">Retry</button>`
     );
   }
 }
@@ -1201,7 +1200,7 @@ async function initApp() {
   await loadProfileView(urlUser);
 }
 
-// --- Экспорт и импорт JSON ---
+// --- JSON Export / Import ---
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
@@ -1229,31 +1228,31 @@ async function importBackupFile(file) {
     const parsed = JSON.parse(text);
 
     if (!parsed || typeof parsed !== "object" || (!parsed.catalog && !parsed.notes && !parsed.profile)) {
-      alert("Файл не похож на резервную копию этого сайта.");
+      alert("This file does not look like a valid backup for this site.");
       return;
     }
 
-    if (!confirm("Импорт заменит все текущие записи в твоём облачном профиле. Продолжить?")) {
+    if (!confirm("Importing will replace all current entries in your cloud profile. Continue?")) {
       return;
     }
 
     importDataBtn.disabled = true;
-    importDataBtn.textContent = "Загружаю...";
+    importDataBtn.textContent = "Importing...";
     await dbReplaceAllUserData(currentUser.id, parsed);
     currentUserProfile = await dbGetProfileById(currentUser.id);
     await loadProfileView(currentUserProfile.username);
 
     closeModal(profileModal);
-    alert("Данные успешно загружены в облако!");
+    alert("Data successfully imported to the cloud!");
   } catch (err) {
-    alert(err?.message || "Не удалось импортировать файл.");
+    alert(err?.message || "Failed to import file.");
   } finally {
     importDataBtn.disabled = false;
-    importDataBtn.textContent = "⬆️ Импорт JSON";
+    importDataBtn.textContent = "⬆️ Import JSON";
   }
 }
 
-// --- События темы и цвета профиля ---
+// --- Theme & color events ---
 themeToggleBtn.addEventListener("click", () => {
   applyTheme(currentTheme === "dark" ? "light" : "dark");
   if (viewedProfile) {
@@ -1280,13 +1279,11 @@ colorSwatches.addEventListener("click", (e) => {
   persistAppearance(hex, neonToggleCheckbox.checked);
 });
 
-// Мгновенный предпросмотр при перетаскивании палитры
 customColorInput.addEventListener("input", () => {
   if (!isOwner) return;
   applyProfileAppearance(customColorInput.value, neonToggleCheckbox.checked);
 });
 
-// Сохранение в Supabase, когда отпустил выбор цвета
 customColorInput.addEventListener("change", () => {
   if (!isOwner) return;
   persistAppearance(customColorInput.value, neonToggleCheckbox.checked);
@@ -1306,7 +1303,7 @@ neonToggleCheckbox.addEventListener("change", () => {
   persistAppearance(hex, enabled);
 });
 
-// --- Обработчики остальных событий ---
+// --- General event handlers ---
 statusViewActions.addEventListener("click", (e) => {
   if (e.target.id === "statusRegisterBtn") openAuthModal("register");
   if (e.target.id === "statusLoginBtn") openAuthModal("login");
@@ -1331,12 +1328,12 @@ shareProfileBtn.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(shareUrl);
     const oldText = shareProfileBtn.textContent;
-    shareProfileBtn.textContent = "✓ Ссылка скопирована";
+    shareProfileBtn.textContent = "✓ Link copied";
     setTimeout(() => {
       shareProfileBtn.textContent = oldText;
     }, 1800);
   } catch {
-    prompt("Скопируй ссылку на профиль:", shareUrl);
+    prompt("Copy profile link:", shareUrl);
   }
 });
 
@@ -1367,7 +1364,7 @@ authForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   authError.classList.add("hidden");
   authSubmitBtn.disabled = true;
-  authSubmitBtn.textContent = authMode === "register" ? "Создаю профиль..." : "Вхожу...";
+  authSubmitBtn.textContent = authMode === "register" ? "Creating profile..." : "Signing in...";
 
   try {
     const username = authUsernameInput.value;
@@ -1389,7 +1386,7 @@ authForm.addEventListener("submit", async (e) => {
     authError.classList.remove("hidden");
   } finally {
     authSubmitBtn.disabled = false;
-    authSubmitBtn.textContent = authMode === "register" ? "Зарегистрироваться" : "Войти";
+    authSubmitBtn.textContent = authMode === "register" ? "Sign Up" : "Sign In";
   }
 });
 
@@ -1398,17 +1395,17 @@ migrateLocalBtn.addEventListener("click", async () => {
   if (!localData || !isOwner || !currentUser) return;
 
   migrateLocalBtn.disabled = true;
-  migrateLocalBtn.textContent = "Переношу...";
+  migrateLocalBtn.textContent = "Migrating...";
   try {
     await dbReplaceAllUserData(currentUser.id, localData);
     localStorage.setItem(STORAGE_KEYS.migrationDismissed, "1");
     currentUserProfile = await dbGetProfileById(currentUser.id);
     await loadProfileView(currentUserProfile.username);
   } catch (err) {
-    alert(err?.message || "Не удалось перенести данные.");
+    alert(err?.message || "Failed to migrate data.");
   } finally {
     migrateLocalBtn.disabled = false;
-    migrateLocalBtn.textContent = "☁️ Перенести";
+    migrateLocalBtn.textContent = "☁️ Migrate";
   }
 });
 
@@ -1470,7 +1467,7 @@ itemsGrid.addEventListener("click", async (e) => {
       item.status = prevStatus;
       renderQuickStats();
       renderCatalog();
-      alert("Не удалось сохранить статус в облаке.");
+      alert("Failed to save status to the cloud.");
     }
     return;
   }
@@ -1504,16 +1501,16 @@ findPosterBtn.addEventListener("click", async () => {
   if (currentId) clearPosterFailed(currentId);
 
   findPosterBtn.disabled = true;
-  findPosterBtn.textContent = "Ищу...";
+  findPosterBtn.textContent = "Searching...";
   const foundUrl = await findPosterOnline(activeTab, title);
   findPosterBtn.disabled = false;
-  findPosterBtn.textContent = "🔍 Найти";
+  findPosterBtn.textContent = "🔍 Find";
 
   if (foundUrl) {
     itemPosterInput.value = foundUrl;
     updatePosterPreview(foundUrl);
   } else {
-    alert("Постер не нашёлся автоматически — попробуй английское название или вставь ссылку вручную.");
+    alert("Poster not found automatically — try another title or paste a URL manually.");
   }
 });
 
@@ -1525,7 +1522,7 @@ clearPosterBtn.addEventListener("click", () => {
 
 itemRatingInput.addEventListener("input", () => {
   const val = Number(itemRatingInput.value);
-  ratingValueLabel.textContent = val > 0 ? `${val} / 10` : "Без оценки";
+  ratingValueLabel.textContent = val > 0 ? `${val} / 10` : "Unrated";
 });
 
 itemForm.addEventListener("submit", async (e) => {
@@ -1537,7 +1534,7 @@ itemForm.addEventListener("submit", async (e) => {
   let poster = itemPosterInput.value.trim();
 
   saveItemBtn.disabled = true;
-  saveItemBtn.textContent = "Сохраняю...";
+  saveItemBtn.textContent = "Saving...";
 
   try {
     if (!poster && title) {
@@ -1569,10 +1566,10 @@ itemForm.addEventListener("submit", async (e) => {
     renderActiveView();
     closeModal(itemModal);
   } catch (err) {
-    alert(err?.message || "Не удалось сохранить запись.");
+    alert(err?.message || "Failed to save entry.");
   } finally {
     saveItemBtn.disabled = false;
-    saveItemBtn.textContent = "Сохранить";
+    saveItemBtn.textContent = "Save";
   }
 });
 
@@ -1580,8 +1577,8 @@ deleteItemBtn.addEventListener("click", async () => {
   const id = itemIdInput.value;
   if (!id || !isOwner) return;
   const target = (catalog[activeTab] || []).find((m) => m.id === id);
-  const label = target ? `«${target.title}»` : "эту карточку";
-  if (!confirm(`Удалить ${label}? Это действие нельзя отменить.`)) return;
+  const label = target ? `"${target.title}"` : "this entry";
+  if (!confirm(`Delete ${label}? This action cannot be undone.`)) return;
 
   try {
     await dbDeleteMediaItem(id);
@@ -1590,7 +1587,7 @@ deleteItemBtn.addEventListener("click", async () => {
     renderActiveView();
     closeModal(itemModal);
   } catch (err) {
-    alert(err?.message || "Не удалось удалить запись.");
+    alert(err?.message || "Failed to delete entry.");
   }
 });
 
@@ -1620,11 +1617,15 @@ noteForm.addEventListener("submit", async (e) => {
     title: noteTitleInput.value.trim(),
     tag: noteTagInput.value.trim(),
     content: noteContentInput.value.trim(),
-    date: new Date().toLocaleDateString("ru-RU"),
+    date: new Date().toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
   };
 
   saveNoteBtn.disabled = true;
-  saveNoteBtn.textContent = "Сохраняю...";
+  saveNoteBtn.textContent = "Saving...";
 
   try {
     if (id) {
@@ -1639,10 +1640,10 @@ noteForm.addEventListener("submit", async (e) => {
     renderActiveView();
     closeModal(noteModal);
   } catch (err) {
-    alert(err?.message || "Не удалось сохранить заметку.");
+    alert(err?.message || "Failed to save note.");
   } finally {
     saveNoteBtn.disabled = false;
-    saveNoteBtn.textContent = "Сохранить";
+    saveNoteBtn.textContent = "Save";
   }
 });
 
@@ -1650,8 +1651,8 @@ deleteNoteBtn.addEventListener("click", async () => {
   const id = noteIdInput.value;
   if (!id || !isOwner) return;
   const target = notes.find((n) => n.id === id);
-  const label = target ? `«${target.title}»` : "эту заметку";
-  if (!confirm(`Удалить заметку ${label}? Это действие нельзя отменить.`)) return;
+  const label = target ? `"${target.title}"` : "this note";
+  if (!confirm(`Delete note ${label}? This action cannot be undone.`)) return;
 
   try {
     await dbDeleteNote(id);
@@ -1659,7 +1660,7 @@ deleteNoteBtn.addEventListener("click", async () => {
     renderActiveView();
     closeModal(noteModal);
   } catch (err) {
-    alert(err?.message || "Не удалось удалить заметку.");
+    alert(err?.message || "Failed to delete note.");
   }
 });
 
@@ -1678,7 +1679,7 @@ profileForm.addEventListener("submit", async (e) => {
   if (!isOwner || !currentUser) return;
 
   saveProfileBtn.disabled = true;
-  saveProfileBtn.textContent = "Сохраняю...";
+  saveProfileBtn.textContent = "Saving...";
 
   try {
     const updated = await dbUpdateProfile(currentUser.id, {
@@ -1691,10 +1692,10 @@ profileForm.addEventListener("submit", async (e) => {
     renderProfile();
     closeModal(profileModal);
   } catch (err) {
-    alert(err?.message || "Не удалось обновить профиль.");
+    alert(err?.message || "Failed to update profile.");
   } finally {
     saveProfileBtn.disabled = false;
-    saveProfileBtn.textContent = "Сохранить";
+    saveProfileBtn.textContent = "Save";
   }
 });
 
@@ -1746,5 +1747,5 @@ window.addEventListener("popstate", () => {
   loadProfileView(getRequestedUsernameFromUrl());
 });
 
-// Запуск приложения
+// Start app
 initApp();

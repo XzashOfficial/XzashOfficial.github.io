@@ -1,4 +1,4 @@
-// Авторизация только по никнейму и паролю (без поля почты в интерфейсе)
+// Username + password authentication (no email field exposed in UI)
 const AUTH_INTERNAL_DOMAIN = "xzashdiary.com";
 const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
@@ -13,21 +13,21 @@ function usernameToInternalEmail(username) {
 function translateAuthError(error) {
   const msg = String(error?.message || "").toLowerCase();
   if (msg.includes("invalid login credentials")) {
-    return "Неверный никнейм или пароль.";
+    return "Invalid username or password.";
   }
   if (msg.includes("already registered") || msg.includes("already been registered")) {
-    return "Этот никнейм уже занят. Выбери другой или перейди во «Вход».";
+    return "This username is already taken. Choose another or switch to Sign In.";
   }
   if (msg.includes("password") && msg.includes("6")) {
-    return "Пароль должен быть не короче 6 символов.";
+    return "Password must be at least 6 characters long.";
   }
   if (msg.includes("email not confirmed")) {
-    return "В Supabase не отключён Confirm email — выключи его в Authentication → Providers.";
+    return "Confirm email is still enabled in Supabase — disable it in Authentication → Providers.";
   }
   if (msg.includes("rate limit")) {
-    return "Слишком много попыток подряд. Подожди минуту и попробуй снова.";
+    return "Too many attempts. Please wait a minute and try again.";
   }
-  return error?.message || "Не удалось выполнить запрос. Проверь подключение к сети.";
+  return error?.message || "Request failed. Please check your internet connection.";
 }
 
 async function authGetCurrentUser() {
@@ -39,10 +39,10 @@ async function authGetCurrentUser() {
 async function authSignUp(rawUsername, password, rawDisplayName = "") {
   const username = normalizeUsername(rawUsername);
   if (!USERNAME_REGEX.test(username)) {
-    throw new Error("Никнейм: 3–24 символа, только латинские буквы, цифры и _");
+    throw new Error("Username must be 3–24 characters (letters, numbers, and _ only).");
   }
   if (!password || password.length < 6) {
-    throw new Error("Пароль должен быть не короче 6 символов.");
+    throw new Error("Password must be at least 6 characters long.");
   }
 
   const displayName = String(rawDisplayName || "").trim() || rawUsername.trim();
@@ -61,7 +61,7 @@ async function authSignUp(rawUsername, password, rawDisplayName = "") {
     throw new Error(translateAuthError(error));
   }
   if (!data?.session) {
-    throw new Error("Аккаунт создан, но вход не выполнен: проверь, что Confirm email отключён в Supabase.");
+    throw new Error("Account created, but sign-in failed: make sure Confirm email is disabled in Supabase.");
   }
 
   return { user: data.user, username };
@@ -70,10 +70,10 @@ async function authSignUp(rawUsername, password, rawDisplayName = "") {
 async function authSignIn(rawUsername, password) {
   const username = normalizeUsername(rawUsername);
   if (!USERNAME_REGEX.test(username)) {
-    throw new Error("Введи корректный никнейм (латиница, цифры и _).");
+    throw new Error("Please enter a valid username (letters, numbers, and _).");
   }
   if (!password) {
-    throw new Error("Введи пароль.");
+    throw new Error("Please enter your password.");
   }
 
   const { data, error } = await sb.auth.signInWithPassword({
