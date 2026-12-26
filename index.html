@@ -19,31 +19,52 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- Top bar -->
+  <!-- Clean top bar: Settings gear (+ My Profile / Sign In only when needed) -->
   <div class="top-bar">
-    <div class="appearance-controls">
-      <button class="top-pill-btn icon-pill-btn" id="themeToggleBtn" title="Toggle dark / light theme">
-        ☀️
+    <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
+      🏠 My Profile
+    </button>
+    <button class="top-pill-btn accent" id="openAuthBtn">
+      🔐 Sign In
+    </button>
+
+    <div class="settings-wrap" id="settingsWrap">
+      <button
+        type="button"
+        class="top-pill-btn icon-pill-btn settings-trigger-btn"
+        id="openSettingsBtn"
+        title="Settings"
+        aria-label="Settings"
+      >
+        ⚙️
       </button>
 
-      <div class="color-picker-wrap hidden" id="colorPickerWrap">
-        <button class="top-pill-btn color-trigger-btn" id="openColorBtn" title="Profile color & neon">
-          <span class="color-swatch-dot" id="colorTriggerDot"></span>
-          <span>Color</span>
-        </button>
+      <div class="settings-popover hidden" id="settingsPopover">
+        <div class="settings-header">
+          <span>Settings</span>
+          <span class="color-save-status hidden" id="colorSaveStatus">Visible to guests</span>
+        </div>
 
-        <div class="color-popover hidden" id="colorPopover">
-          <div class="color-popover-head">
-            <span>Profile Style</span>
-            <span class="color-save-status" id="colorSaveStatus">Visible to guests</span>
+        <!-- Theme switch -->
+        <div class="settings-section">
+          <div class="settings-row">
+            <span>Theme</span>
+            <div class="theme-segmented" id="themeSegmented">
+              <button type="button" class="theme-seg-btn" data-theme-val="dark">🌙 Dark</button>
+              <button type="button" class="theme-seg-btn" data-theme-val="light">☀️ Light</button>
+            </div>
           </div>
+        </div>
 
+        <!-- Profile accent color & neon (owner only) -->
+        <div class="settings-section hidden" id="settingsAppearanceSection">
+          <div class="settings-label">Profile Color</div>
           <div class="color-swatches" id="colorSwatches"></div>
 
           <div class="custom-color-row">
             <label class="custom-color-label" title="Pick any color">
               <input type="color" id="customColorInput" value="#6366f1" />
-              <span>Custom color</span>
+              <span>Custom</span>
             </label>
             <code class="custom-color-hex" id="customColorHex">#6366F1</code>
             <button type="button" class="btn-link" id="resetColorBtn">Reset</button>
@@ -55,24 +76,21 @@
             <span class="switch-slider"></span>
           </label>
         </div>
+
+        <!-- Profile & Account actions -->
+        <div class="settings-section settings-actions">
+          <button type="button" class="settings-menu-btn hidden" id="shareProfileBtn">
+            🔗 Share profile link
+          </button>
+          <button type="button" class="settings-menu-btn hidden" id="settingsEditProfileBtn">
+            ✏️ Edit profile &amp; Backup
+          </button>
+          <button type="button" class="settings-menu-btn danger hidden" id="logoutBtn">
+            🚪 Sign Out
+          </button>
+        </div>
       </div>
     </div>
-
-    <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
-      🏠 My Profile
-    </button>
-    <button class="top-pill-btn hidden" id="shareProfileBtn" title="Copy profile link">
-      🔗 Share
-    </button>
-    <button class="top-pill-btn hidden" id="openStatsBtn" title="Detailed statistics">
-      📊 Stats
-    </button>
-    <button class="top-pill-btn accent" id="openAuthBtn">
-      🔐 Sign In
-    </button>
-    <button class="top-pill-btn hidden" id="logoutBtn" title="Sign out">
-      Sign Out
-    </button>
   </div>
 
   <!-- Loading / error / welcome screen -->
@@ -108,25 +126,29 @@
       </div>
     </div>
 
-    <!-- Quick stats -->
-    <section class="quick-stats" aria-label="Quick stats">
-      <div class="stat-pill">
+    <!-- Entire quick-stats pill is now a clickable button opening detailed stats -->
+    <button
+      type="button"
+      class="quick-stats"
+      id="quickStatsBtn"
+      aria-label="Open detailed statistics"
+      title="View detailed statistics"
+    >
+      <span class="stat-pill">
         <span class="stat-value" id="quickCount">0</span>
         <span class="stat-label" id="quickCountLabel">movies</span>
-      </div>
-      <div class="stat-divider"></div>
-      <div class="stat-pill">
+      </span>
+      <span class="stat-divider"></span>
+      <span class="stat-pill">
         <span class="stat-value" id="quickAvg">—</span>
         <span class="stat-label" id="quickAvgLabel">average</span>
-      </div>
-      <div class="stat-divider"></div>
-      <div class="stat-pill">
+      </span>
+      <span class="stat-divider"></span>
+      <span class="stat-pill">
         <span class="stat-value" id="quickDone">0</span>
         <span class="stat-label" id="quickDoneLabel">watched</span>
-      </div>
-      <div class="stat-divider"></div>
-      <button class="stat-more-btn" id="quickStatsMore">Details →</button>
-    </section>
+      </span>
+    </button>
 
     <!-- Centered section tabs -->
     <nav class="tabs" role="tablist">
@@ -137,7 +159,7 @@
       <button class="tab-btn" data-tab="music">🎵 Music</button>
     </nav>
 
-<!-- Catalog section -->
+    <!-- Catalog section -->
     <main id="catalogSection">
       <div class="toolbar">
         <input
@@ -146,18 +168,33 @@
           class="input search-input"
           placeholder="Search by title, genre, or review..."
         />
-        <select id="statusFilter" class="input select-input">
-          <option value="all">All statuses</option>
-        </select>
+
+        <!-- Custom status dropdown with colored status dots -->
+        <div class="custom-select-wrap" id="statusSelectWrap">
+          <button
+            type="button"
+            class="input select-input custom-select-trigger"
+            id="statusSelectTrigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+          >
+            <span class="custom-select-value" id="statusSelectValue">All statuses</span>
+            <span class="custom-select-arrow">▾</span>
+          </button>
+          <div class="custom-select-menu hidden" id="statusSelectMenu" role="listbox"></div>
+        </div>
+
         <select id="genreFilter" class="input select-input">
           <option value="all">All genres</option>
         </select>
+
         <select id="sortSelect" class="input select-input">
-          <option value="rating-desc">Highest rated</option>
-          <option value="rating-asc">Lowest rated</option>
-          <option value="year-desc">Newest first</option>
-          <option value="title-asc">A – Z</option>
+          <option value="rating-desc">↓ Highest rated</option>
+          <option value="rating-asc">↑ Lowest rated</option>
+          <option value="year-desc">↓ Newest first</option>
+          <option value="title-asc">↕ A → Z</option>
         </select>
+
         <button class="btn-primary hidden" id="addItemBtn">+ Add</button>
       </div>
 
@@ -239,7 +276,7 @@
     </div>
   </div>
 
-  <!-- Item details modal (for guests & owner) -->
+  <!-- Item details modal -->
   <div class="modal-backdrop hidden" id="itemViewModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -278,7 +315,7 @@
     </div>
   </div>
 
-  <!-- Add / Edit catalog item modal (read-only DB info + editable Status, Rating & Review only) -->
+  <!-- Add / Edit catalog item modal -->
   <div class="modal-backdrop hidden" id="itemModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -288,7 +325,7 @@
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
 
-        <!-- Live search bar -->
+        <!-- Live search bar (visible only when adding) -->
         <div class="lookup-wrap" id="mediaLookupWrap">
           <label class="field">
             <span id="mediaLookupLabel">🔍 Search database</span>
@@ -331,7 +368,7 @@
           </div>
         </div>
 
-        <!-- User-editable controls ONLY: Status, Rating, Review -->
+        <!-- Editable controls: Status, Rating, Review -->
         <div class="field">
           <span>Status (click to cycle)</span>
           <button type="button" class="status-cycle-btn status-none modal-status-btn" id="itemStatusBtn">

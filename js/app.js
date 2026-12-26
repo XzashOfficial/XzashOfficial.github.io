@@ -8,6 +8,7 @@ let failedPosters = loadFailedPosters();
 let currentTheme = loadSavedTheme();
 
 let activeTab = "movies";
+let activeStatusFilter = "all";
 let statsViewMode = "current";
 let authMode = "login";
 let activeViewItem = null;
@@ -33,22 +34,22 @@ function createEmptyDraft() {
   };
 }
 
-// Top bar, theme, and color controls
-const themeToggleBtn = document.getElementById("themeToggleBtn");
-const colorPickerWrap = document.getElementById("colorPickerWrap");
-const openColorBtn = document.getElementById("openColorBtn");
-const colorPopover = document.getElementById("colorPopover");
+// Top bar & unified Settings popover
+const myProfileBtn = document.getElementById("myProfileBtn");
+const openAuthBtn = document.getElementById("openAuthBtn");
+const settingsWrap = document.getElementById("settingsWrap");
+const openSettingsBtn = document.getElementById("openSettingsBtn");
+const settingsPopover = document.getElementById("settingsPopover");
 const colorSaveStatus = document.getElementById("colorSaveStatus");
+const themeSegmented = document.getElementById("themeSegmented");
+const settingsAppearanceSection = document.getElementById("settingsAppearanceSection");
 const colorSwatches = document.getElementById("colorSwatches");
 const customColorInput = document.getElementById("customColorInput");
 const customColorHex = document.getElementById("customColorHex");
 const resetColorBtn = document.getElementById("resetColorBtn");
 const neonToggleCheckbox = document.getElementById("neonToggleCheckbox");
-
-const myProfileBtn = document.getElementById("myProfileBtn");
 const shareProfileBtn = document.getElementById("shareProfileBtn");
-const openStatsBtn = document.getElementById("openStatsBtn");
-const openAuthBtn = document.getElementById("openAuthBtn");
+const settingsEditProfileBtn = document.getElementById("settingsEditProfileBtn");
 const logoutBtn = document.getElementById("logoutBtn");
 
 const statusView = document.getElementById("statusView");
@@ -64,11 +65,12 @@ const migrationSubtext = document.getElementById("migrationSubtext");
 const migrateLocalBtn = document.getElementById("migrateLocalBtn");
 const dismissMigrationBtn = document.getElementById("dismissMigrationBtn");
 
-// Profile & quick stats elements
+// Profile & clickable quick stats pill
 const avatarBtn = document.getElementById("avatarBtn");
 const profileName = document.getElementById("profileName");
 const profileHandle = document.getElementById("profileHandle");
 const profileBio = document.getElementById("profileBio");
+const quickStatsBtn = document.getElementById("quickStatsBtn");
 const quickCount = document.getElementById("quickCount");
 const quickCountLabel = document.getElementById("quickCountLabel");
 const quickAvg = document.getElementById("quickAvg");
@@ -86,7 +88,10 @@ const emptyFilterState = document.getElementById("emptyFilterState");
 const emptyFilterTitle = document.getElementById("emptyFilterTitle");
 const emptyFilterText = document.getElementById("emptyFilterText");
 const searchInput = document.getElementById("searchInput");
-const statusFilter = document.getElementById("statusFilter");
+const statusSelectWrap = document.getElementById("statusSelectWrap");
+const statusSelectTrigger = document.getElementById("statusSelectTrigger");
+const statusSelectValue = document.getElementById("statusSelectValue");
+const statusSelectMenu = document.getElementById("statusSelectMenu");
 const genreFilter = document.getElementById("genreFilter");
 const sortSelect = document.getElementById("sortSelect");
 const addItemBtn = document.getElementById("addItemBtn");
@@ -264,9 +269,10 @@ bindCollapsibleToggle(modalOverviewText, modalOverviewToggle);
 function applyTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = currentTheme;
-  themeToggleBtn.textContent = currentTheme === "light" ? "🌙" : "☀️";
-  themeToggleBtn.title =
-    currentTheme === "light" ? "Switch to dark theme" : "Switch to light theme";
+
+  themeSegmented.querySelectorAll("[data-theme-val]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.themeVal === currentTheme);
+  });
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
@@ -415,6 +421,11 @@ function closeModal(modalEl) {
   modalEl.classList.add("hidden");
 }
 
+function closeStatusMenu() {
+  statusSelectMenu.classList.add("hidden");
+  statusSelectTrigger.setAttribute("aria-expanded", "false");
+}
+
 function showStatusScreen(icon, title, text, buttonsHtml = "") {
   profileApp.classList.add("hidden");
   statusView.classList.remove("hidden");
@@ -432,16 +443,14 @@ function showProfileScreen() {
 function updateTopBar() {
   const hasViewed = Boolean(viewedProfile);
   shareProfileBtn.classList.toggle("hidden", !hasViewed);
-  openStatsBtn.classList.toggle("hidden", !hasViewed);
-  colorPickerWrap.classList.toggle("hidden", !isOwner);
-  if (!isOwner) {
-    colorPopover.classList.add("hidden");
-  }
+  settingsAppearanceSection.classList.toggle("hidden", !isOwner);
+  settingsEditProfileBtn.classList.toggle("hidden", !isOwner);
+  colorSaveStatus.classList.toggle("hidden", !isOwner);
 
   if (currentUser && currentUserProfile) {
     openAuthBtn.classList.add("hidden");
     logoutBtn.classList.remove("hidden");
-    logoutBtn.textContent = `Sign Out (@${currentUserProfile.username})`;
+    logoutBtn.textContent = `🚪 Sign Out (@${currentUserProfile.username})`;
     myProfileBtn.classList.toggle("hidden", isOwner);
   } else {
     openAuthBtn.classList.remove("hidden");
@@ -659,16 +668,47 @@ function renderQuickStats() {
   quickDoneLabel.textContent = cfg.doneLabel;
 }
 
+// Colored custom status dropdown
 function renderStatusFilter() {
   const cfg = CATEGORY_CONFIG[activeTab];
-  const current = statusFilter.value;
-  statusFilter.innerHTML =
-    '<option value="all">All statuses</option>' +
-    STATUS_ORDER.map(
-      (key) => `<option value="${key}">${escapeHtml(cfg.statuses[key])}</option>`
-    ).join("");
+  if (!STATUS_ORDER.includes(activeStatusFilter)) {
+    activeStatusFilter = "all";
+  }
 
-  statusFilter.value = STATUS_ORDER.includes(current) ? current : "all";
+  if (activeStatusFilter === "all") {
+    statusSelectValue.innerHTML = `<span>All statuses</span>`;
+  } else {
+    statusSelectValue.innerHTML = `
+      <span class="status-dot dot-${activeStatusFilter}"></span>
+      <span>${escapeHtml(cfg.statuses[activeStatusFilter])}</span>
+    `;
+  }
+
+  const options = [
+    { key: "all", label: "All statuses", dot: "" },
+    ...STATUS_ORDER.map((key) => ({
+      key,
+      label: cfg.statuses[key],
+      dot: `dot-${key}`,
+    })),
+  ];
+
+  statusSelectMenu.innerHTML = options
+    .map(
+      (opt) => `
+        <button
+          type="button"
+          class="custom-select-option ${activeStatusFilter === opt.key ? "active" : ""}"
+          data-status-opt="${opt.key}"
+          role="option"
+          aria-selected="${activeStatusFilter === opt.key ? "true" : "false"}"
+        >
+          ${opt.dot ? `<span class="status-dot ${opt.dot}"></span>` : ""}
+          <span>${escapeHtml(opt.label)}</span>
+        </button>
+      `
+    )
+    .join("");
 }
 
 function renderGenreFilter() {
@@ -688,7 +728,7 @@ function renderCatalog() {
   addItemBtn.textContent = cfg.addBtn;
 
   const query = searchInput.value.trim().toLowerCase();
-  const selectedStatus = statusFilter.value;
+  const selectedStatus = activeStatusFilter;
   const selectedGenre = genreFilter.value;
   const sortMode = sortSelect.value;
 
@@ -1419,25 +1459,18 @@ mediaLookupResults.addEventListener("click", async (e) => {
   renderModalMediaCard();
 });
 
-// --- Theme & color events ---
-themeToggleBtn.addEventListener("click", () => {
-  applyTheme(currentTheme === "dark" ? "light" : "dark");
+// --- Settings popover, Theme & Color events ---
+openSettingsBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  settingsPopover.classList.toggle("hidden");
+});
+
+themeSegmented.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-theme-val]");
+  if (!btn) return;
+  applyTheme(btn.dataset.themeVal);
   if (viewedProfile) {
     applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
-  }
-});
-
-openColorBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  colorPopover.classList.toggle("hidden");
-});
-
-document.addEventListener("click", (e) => {
-  if (!colorPopover.classList.contains("hidden") && !colorPickerWrap.contains(e.target)) {
-    colorPopover.classList.add("hidden");
-  }
-  if (!mediaLookupResults.classList.contains("hidden") && !mediaLookupWrap.contains(e.target)) {
-    hideLookupDropdown();
   }
 });
 
@@ -1473,6 +1506,72 @@ neonToggleCheckbox.addEventListener("change", () => {
   persistAppearance(hex, enabled);
 });
 
+settingsEditProfileBtn.addEventListener("click", () => {
+  settingsPopover.classList.add("hidden");
+  openProfileModal();
+});
+
+shareProfileBtn.addEventListener("click", async () => {
+  if (!viewedProfile) return;
+  const shareUrl = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(viewedProfile.username)}`;
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    shareProfileBtn.textContent = "✓ Link copied";
+    setTimeout(() => {
+      shareProfileBtn.textContent = "🔗 Share profile link";
+    }, 1800);
+  } catch {
+    prompt("Copy profile link:", shareUrl);
+  }
+});
+
+logoutBtn.addEventListener("click", async () => {
+  settingsPopover.classList.add("hidden");
+  try {
+    await authSignOut();
+    currentUser = null;
+    currentUserProfile = null;
+    isOwner = false;
+    if (viewedProfile) {
+      renderProfile();
+      renderActiveView();
+    } else {
+      await loadProfileView("");
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+// --- Colored Status dropdown events ---
+statusSelectTrigger.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const isHidden = statusSelectMenu.classList.toggle("hidden");
+  statusSelectTrigger.setAttribute("aria-expanded", String(!isHidden));
+});
+
+statusSelectMenu.addEventListener("click", (e) => {
+  const opt = e.target.closest("[data-status-opt]");
+  if (!opt) return;
+  activeStatusFilter = opt.dataset.statusOpt;
+  closeStatusMenu();
+  renderStatusFilter();
+  renderCatalog();
+});
+
+// Close popovers on outside click
+document.addEventListener("click", (e) => {
+  if (!settingsPopover.classList.contains("hidden") && !settingsWrap.contains(e.target)) {
+    settingsPopover.classList.add("hidden");
+  }
+  if (!statusSelectMenu.classList.contains("hidden") && !statusSelectWrap.contains(e.target)) {
+    closeStatusMenu();
+  }
+  if (!mediaLookupResults.classList.contains("hidden") && !mediaLookupWrap.contains(e.target)) {
+    hideLookupDropdown();
+  }
+});
+
 // --- General event handlers ---
 statusViewActions.addEventListener("click", (e) => {
   if (e.target.id === "statusRegisterBtn") openAuthModal("register");
@@ -1490,38 +1589,6 @@ myProfileBtn.addEventListener("click", () => {
   if (!currentUserProfile) return;
   setUrlUsername(currentUserProfile.username);
   loadProfileView(currentUserProfile.username);
-});
-
-shareProfileBtn.addEventListener("click", async () => {
-  if (!viewedProfile) return;
-  const shareUrl = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(viewedProfile.username)}`;
-  try {
-    await navigator.clipboard.writeText(shareUrl);
-    const oldText = shareProfileBtn.textContent;
-    shareProfileBtn.textContent = "✓ Link copied";
-    setTimeout(() => {
-      shareProfileBtn.textContent = oldText;
-    }, 1800);
-  } catch {
-    prompt("Copy profile link:", shareUrl);
-  }
-});
-
-logoutBtn.addEventListener("click", async () => {
-  try {
-    await authSignOut();
-    currentUser = null;
-    currentUserProfile = null;
-    isOwner = false;
-    if (viewedProfile) {
-      renderProfile();
-      renderActiveView();
-    } else {
-      await loadProfileView("");
-    }
-  } catch (err) {
-    alert(err.message);
-  }
 });
 
 authTabs.addEventListener("click", (e) => {
@@ -1589,15 +1656,15 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     activeTab = btn.dataset.tab;
+    activeStatusFilter = "all";
+    closeStatusMenu();
     searchInput.value = "";
-    statusFilter.value = "all";
     genreFilter.value = "all";
     renderActiveView();
   });
 });
 
 searchInput.addEventListener("input", renderCatalog);
-statusFilter.addEventListener("change", renderCatalog);
 genreFilter.addEventListener("change", renderCatalog);
 sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
@@ -1616,7 +1683,7 @@ itemsGrid.addEventListener("click", async (e) => {
     item.status = nextStatus;
     renderQuickStats();
 
-    if (statusFilter.value !== "all") {
+    if (activeStatusFilter !== "all") {
       renderCatalog();
     } else {
       statusBtn.className = `status-cycle-btn status-${nextStatus} pop`;
@@ -1768,13 +1835,12 @@ importFileInput.addEventListener("change", async () => {
   importFileInput.value = "";
 });
 
-[openStatsBtn, document.getElementById("quickStatsMore")].forEach((btn) =>
-  btn.addEventListener("click", () => {
-    statsViewMode = "current";
-    renderDetailedStats();
-    openModal(statsModal);
-  })
-);
+// Clickable quick-stats pill opens detailed stats
+quickStatsBtn.addEventListener("click", () => {
+  statsViewMode = "current";
+  renderDetailedStats();
+  openModal(statsModal);
+});
 
 statsTabs.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-stats-mode]");
@@ -1799,7 +1865,8 @@ document.addEventListener("keydown", (e) => {
       hideLookupDropdown();
       return;
     }
-    colorPopover.classList.add("hidden");
+    settingsPopover.classList.add("hidden");
+    closeStatusMenu();
     [authModal, itemViewModal, itemModal, profileModal, statsModal].forEach(closeModal);
   }
 });

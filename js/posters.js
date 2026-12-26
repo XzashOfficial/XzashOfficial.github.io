@@ -449,13 +449,67 @@ async function fetchOpenLibraryDetails(workKey) {
   };
 }
 
-// --- Wikipedia search & lookup (always includes wikibase_item for Wikidata/IMDb enrichment) ---
-async function fetchWikiPage(query, hint = "") {
+// --- Wikipedia search & lookup (strict category filtering + Wikidata/IMDb enrichment) ---
+function scoreWikiPageForCategory(category, page) {
+  const title = (page.title || "").toLowerCase();
+  const desc = (page.description || "").toLowerCase();
+  const intro = (page.extract || "").slice(0, 240).toLowerCase();
+
+  if (/disambiguation|значения/i.test(desc) || /\(disambiguation\)/i.test(title)) {
+    return -1000;
+  }
+
+  if (category === "games") {
+    const mentionsGame =
+      /\b(video game|action role-playing|role-playing game|platform game|shooter game|strategy game|survival horror|metroidvania|developed by|published by)\b|видеоигра|компьютерная игра/i.test(
+        `${desc} ${intro}`
+      );
+    const mentionsNonGame =
+      /\b(film|movie|television series|tv series|animated series|soundtrack|album|novel|manga|comic book)\b|фильм|сериал|саундтрек|альбом/i.test(
+        `${title} ${desc}`
+      );
+    if (mentionsNonGame && !mentionsGame) return -500;
+    if (mentionsGame) return 100 - (page.index || 0);
+  }
+
+  if (category === "movies") {
+    const mentionsFilm = /\b(film|movie)\b|фильм/i.test(`${title} ${desc} ${intro}`);
+    const mentionsNonFilm =
+      /\b(video game|television series|tv series|soundtrack|album|novel)\b|видеоигра|сериал|саундтрек|роман/i.test(
+        `${title} ${desc}`
+      );
+    if (mentionsNonFilm && !mentionsFilm) return -500;
+    if (mentionsFilm) return 100 - (page.index || 0);
+  }
+
+  if (category === "series") {
+    const mentionsSeries =
+      /\b(television series|tv series|miniseries|animated series)\b|сериал/i.test(
+        `${title} ${desc} ${intro}`
+      );
+    const mentionsNonSeries = /\b(film|video game|novel|album)\b|фильм|видеоигра/i.test(
+      `${title} ${desc}`
+    );
+    if (mentionsNonSeries && !mentionsSeries) return -500;
+    if (mentionsSeries) return 100 - (page.index || 0);
+  }
+
+  return 10 - (page.index || 0);
+}
+
+async function fetchWikiPage(query, category = "movies", customHint = "") {
   const lang = hasCyrillic(query) ? "ru" : "en";
+  const defaultHints = {
+    movies: lang === "ru" ? "фильм" : "film",
+    series: lang === "ru" ? "сериал" : "TV series",
+    games: lang === "ru" ? "игра" : "video game",
+    books: lang === "ru" ? "книга" : "novel",
+  };
+  const hint = customHint || defaultHints[category] || "";
   const searchTerm = `${query} ${hint}`.trim();
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search` +
-    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=3` +
+    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=6` +
     `&prop=extracts|description|pageimages|pageprops&ppprop=wikibase_item` +
     `&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
 
@@ -463,11 +517,12 @@ async function fetchWikiPage(query, hint = "") {
   const pages = data?.query?.pages;
   if (!pages) return null;
 
-  const sorted = Object.values(pages)
-    .sort((a, b) => (a.index || 99) - (b.index || 99))
-    .filter((p) => !/disambiguation|значения/i.test(p.description || ""));
+  const ranked = Object.values(pages)
+    .map((page) => ({ page, score: scoreWikiPageForCategory(category, page) }))
+    .filter((entry) => entry.score > -400)
+    .sort((a, b) => b.score - a.score);
 
-  const first = sorted[0];
+  const first = ranked[0]?.page;
   if (!first) return null;
 
   const shortDesc = first.description || "";
@@ -495,7 +550,7 @@ async function searchWikipediaFallback(category, query) {
   const searchTerm = `${query} ${hints[category] || ""}`.trim();
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search` +
-    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=8` +
+    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=10` +
     `&prop=pageimages|description|extracts|pageprops&ppprop=wikibase_item` +
     `&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
 
@@ -504,10 +559,11 @@ async function searchWikipediaFallback(category, query) {
   if (!pages) return [];
 
   return Object.values(pages)
-    .sort((a, b) => (a.index || 99) - (b.index || 99))
-    .filter((p) => !/disambiguation|значения/i.test(p.description || ""))
+    .map((page) => ({ page, score: scoreWikiPageForCategory(category, page) }))
+    .filter((entry) => entry.score > -400)
+    .sort((a, b) => b.score - a.score)
     .slice(0, 7)
-    .map((page) => {
+    .map(({ page }) => {
       const desc = page.description || "";
       const extract = cleanText(page.extract || "", 700);
       const year = parseYear(page.title) || parseYear(desc) || parseYear(extract);
@@ -561,13 +617,11 @@ async function searchMediaOnline(category, query) {
 async function fetchMediaDetails(category, picked) {
   if (!picked) return {};
 
-  // 1. OMDb (direct IMDb record)
   if (picked.provider === "omdb" && picked.imdbId) {
     const details = await fetchOmdbDetails(picked.imdbId);
     return details || {};
   }
 
-  // 2. Wikipedia hit -> upgrade via Wikidata (exact year, exact genres, IMDb ID) + real IMDb ratings/votes
   if (picked.provider === "wiki" && picked.qid) {
     const wd = await fetchWikidataMetadata(picked.qid);
     const merged = {
@@ -586,10 +640,9 @@ async function fetchMediaDetails(category, picked) {
     return merged;
   }
 
-  // 3. iTunes movie -> enrich with real IMDb rating + votes via Wikipedia -> Wikidata
   if (picked.provider === "itunes") {
     const hint = picked.year ? `${picked.year} film` : "film";
-    const wiki = await fetchWikiPage(picked.title, hint);
+    const wiki = await fetchWikiPage(picked.title, "movies", hint);
     if (wiki?.qid) {
       const wd = await fetchWikidataMetadata(wiki.qid);
       const merged = {
@@ -610,7 +663,6 @@ async function fetchMediaDetails(category, picked) {
     return {};
   }
 
-  // 4. TVmaze -> upgrade to real IMDb rating & vote count via imdbId
   if (picked.provider === "tvmaze" && picked.imdbId) {
     if (OMDB_API_KEY) {
       const omdb = await fetchOmdbDetails(picked.imdbId);
@@ -620,9 +672,8 @@ async function fetchMediaDetails(category, picked) {
     if (imdb) return imdb;
   }
 
-  // 5. Games -> enrich description & exact genres via Wikipedia + Wikidata
   if (category === "games") {
-    const wiki = await fetchWikiPage(picked.title, "video game");
+    const wiki = await fetchWikiPage(picked.title, "games");
     if (wiki) {
       let wdGenre = "";
       let wdYear = "";
@@ -639,7 +690,6 @@ async function fetchMediaDetails(category, picked) {
     }
   }
 
-  // 6. Books -> fetch synopsis from Open Library Works API
   if (picked.provider === "openlibrary" && picked.workKey) {
     const details = await fetchOpenLibraryDetails(picked.workKey);
     return details || {};
