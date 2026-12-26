@@ -7,7 +7,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const PROFILE_COLUMNS = "id, username, display_name, avatar, bio, accent_color, neon_enabled";
 const MEDIA_COLUMNS =
-  "id, category, title, year, genre, rating, status, poster, review, description, ext_rating, ext_votes, ext_source";
+  "id, category, title, year, genre, rating, status, poster, review, description, ext_rating, ext_votes, ext_source, artist, album, preview_url";
 
 function mapProfileRow(row) {
   if (!row) return null;
@@ -39,6 +39,9 @@ function mapMediaRow(row) {
     extRating: row.ext_rating || "",
     extVotes: Number(row.ext_votes) || 0,
     extSource: row.ext_source || "",
+    artist: row.artist || "",
+    album: row.album || "",
+    previewUrl: row.preview_url || "",
   };
 }
 
@@ -142,6 +145,9 @@ function toDbMediaPayload(item) {
   if ("extRating" in item) payload.ext_rating = item.extRating || "";
   if ("extVotes" in item) payload.ext_votes = Number(item.extVotes) || 0;
   if ("extSource" in item) payload.ext_source = item.extSource || "";
+  if ("artist" in item) payload.artist = item.artist || "";
+  if ("album" in item) payload.album = item.album || "";
+  if ("previewUrl" in item) payload.preview_url = item.previewUrl || "";
   return payload;
 }
 
@@ -211,6 +217,9 @@ async function dbReplaceAllUserData(userId, payload) {
           ext_rating: String(item.extRating || item.ext_rating || "").trim(),
           ext_votes: Number(item.extVotes || item.ext_votes) || 0,
           ext_source: String(item.extSource || item.ext_source || "").trim(),
+          artist: String(item.artist || "").trim(),
+          album: String(item.album || "").trim(),
+          preview_url: String(item.previewUrl || item.preview_url || "").trim(),
         });
       });
     });

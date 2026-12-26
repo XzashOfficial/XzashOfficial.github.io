@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>XzashOfficial — Profile</title>
-  <meta name="description" content="Personal catalog of movies, TV shows, games, books, and honest ratings." />
+  <meta name="description" content="Personal catalog of movies, TV shows, games, books, music, and honest ratings." />
   <meta name="theme-color" content="#0c0e14" />
 
   <meta property="og:type" content="website" />
   <meta property="og:title" content="XzashOfficial — Personal Media Diary" />
-  <meta property="og:description" content="Personal catalog of movies, TV shows, games, books, and honest ratings." />
+  <meta property="og:description" content="Personal catalog of movies, TV shows, games, books, music, and honest ratings." />
   <meta property="og:url" content="https://xzashofficial.github.io/" />
 
   <link
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- Clean top bar: Settings gear (+ My Profile / Sign In only when needed) -->
+  <!-- Clean top bar -->
   <div class="top-bar">
     <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
       🏠 My Profile
@@ -45,7 +45,6 @@
           <span class="color-save-status hidden" id="colorSaveStatus">Visible to guests</span>
         </div>
 
-        <!-- Theme switch -->
         <div class="settings-section">
           <div class="settings-row">
             <span>Theme</span>
@@ -56,7 +55,6 @@
           </div>
         </div>
 
-        <!-- Profile accent color & neon (owner only) -->
         <div class="settings-section hidden" id="settingsAppearanceSection">
           <div class="settings-label">Profile Color</div>
           <div class="color-swatches" id="colorSwatches"></div>
@@ -77,7 +75,6 @@
           </label>
         </div>
 
-        <!-- Profile & Account actions -->
         <div class="settings-section settings-actions">
           <button type="button" class="settings-menu-btn hidden" id="shareProfileBtn">
             🔗 Share profile link
@@ -114,7 +111,6 @@
       </div>
     </header>
 
-    <!-- Local browser data migration banner -->
     <div class="migration-banner hidden" id="migrationBanner">
       <div class="migration-text">
         <strong>Local entries found in this browser</strong>
@@ -126,7 +122,7 @@
       </div>
     </div>
 
-    <!-- Entire quick-stats pill is now a clickable button opening detailed stats -->
+    <!-- Clickable quick-stats pill -->
     <button
       type="button"
       class="quick-stats"
@@ -159,17 +155,16 @@
       <button class="tab-btn" data-tab="music">🎵 Music</button>
     </nav>
 
-    <!-- Catalog section -->
+    <!-- Unified Catalog section (Movies / TV Shows / Games / Books / Music) -->
     <main id="catalogSection">
       <div class="toolbar">
         <input
           type="text"
           id="searchInput"
           class="input search-input"
-          placeholder="Search by title, genre, or review..."
+          placeholder="Search by title, artist, genre, or review..."
         />
 
-        <!-- Custom status dropdown with colored status dots -->
         <div class="custom-select-wrap" id="statusSelectWrap">
           <button
             type="button"
@@ -206,15 +201,31 @@
         <p id="emptyFilterText">Try changing your search or resetting filters.</p>
       </div>
     </main>
+  </div>
 
-    <!-- Music section (empty placeholder for now) -->
-    <section id="musicSection" class="hidden">
-      <div class="empty-state">
-        <div class="empty-icon">🎵</div>
-        <h3>Music section is empty for now</h3>
-        <p>Albums, artists, and favorite tracks will appear here soon.</p>
+  <!-- Floating Audio Mini-Player bar (appears when playing a 30s track preview) -->
+  <div class="mini-player hidden" id="miniPlayer" role="region" aria-label="Audio preview player">
+    <div class="mini-player-left">
+      <div class="mini-player-cover" id="miniPlayerCover">🎵</div>
+      <div class="mini-player-info">
+        <div class="mini-player-title" id="miniPlayerTitle">Track</div>
+        <div class="mini-player-artist" id="miniPlayerArtist">Artist</div>
       </div>
-    </section>
+    </div>
+
+    <div class="mini-player-center">
+      <button type="button" class="mini-player-btn" id="miniPlayerToggleBtn" aria-label="Play or pause">
+        ⏸
+      </button>
+      <div class="mini-player-progress" id="miniPlayerTrack" title="Seek">
+        <div class="mini-player-fill" id="miniPlayerFill"></div>
+      </div>
+      <span class="mini-player-time" id="miniPlayerTime">0:00 / 0:30</span>
+    </div>
+
+    <button type="button" class="mini-player-close" id="miniPlayerCloseBtn" title="Close player">
+      ✕
+    </button>
   </div>
 
   <!-- Auth modal -->
@@ -287,12 +298,17 @@
         <div class="detail-poster" id="viewItemPoster"></div>
         <div class="detail-info">
           <h3 class="detail-title" id="viewItemTitle"></h3>
+          <div class="detail-artist hidden" id="viewItemArtist"></div>
           <div class="detail-meta" id="viewItemMeta"></div>
           <div class="detail-badges">
             <span class="rating-badge" id="viewItemRating"></span>
             <span class="ext-rating-pill hidden" id="viewItemExtRating"></span>
             <span class="status-badge" id="viewItemStatus"></span>
           </div>
+
+          <button type="button" class="preview-play-btn hidden" id="viewItemPlayBtn">
+            ▶ Play 30s preview
+          </button>
 
           <div class="detail-block hidden" id="viewItemDescWrap">
             <div class="detail-block-label">Overview</div>
@@ -352,13 +368,18 @@
 
           <div class="selected-media-info">
             <div class="selected-empty-hint" id="modalEmptyHint">
-              Search and select a title above — poster, year, genre, rating, and overview will load automatically.
+              Search and select a title above — cover, year, genre, and details will load automatically.
             </div>
 
             <div class="selected-media-content hidden" id="modalInfoContent">
               <h3 class="selected-media-title" id="modalItemTitle"></h3>
+              <div class="detail-artist hidden" id="modalItemArtist"></div>
               <div class="selected-media-meta" id="modalItemMeta"></div>
               <div class="ext-rating-pill hidden" id="modalExtRatingPill"></div>
+
+              <button type="button" class="preview-play-btn hidden" id="modalPlayBtn">
+                ▶ Play 30s preview
+              </button>
 
               <div class="modal-overview-wrap hidden" id="modalOverviewWrap">
                 <p class="detail-desc clamped" id="modalOverviewText"></p>

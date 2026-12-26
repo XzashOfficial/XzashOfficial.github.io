@@ -21,12 +21,20 @@ let detailsRequestSeq = 0;
 let lastLookupResults = [];
 let modalDraft = createEmptyDraft();
 
+// Global audio preview mini-player state
+const previewAudio = new Audio();
+previewAudio.preload = "none";
+let playingTrack = null; // { key, title, artist, poster, previewUrl }
+
 function createEmptyDraft() {
   return {
     title: "",
+    artist: "",
+    album: "",
     year: "",
     genre: "",
     poster: "",
+    previewUrl: "",
     description: "",
     extRating: "",
     extVotes: 0,
@@ -78,10 +86,6 @@ const quickAvgLabel = document.getElementById("quickAvgLabel");
 const quickDone = document.getElementById("quickDone");
 const quickDoneLabel = document.getElementById("quickDoneLabel");
 
-// Sections
-const catalogSection = document.getElementById("catalogSection");
-const musicSection = document.getElementById("musicSection");
-
 // Catalog elements
 const itemsGrid = document.getElementById("itemsGrid");
 const emptyFilterState = document.getElementById("emptyFilterState");
@@ -95,6 +99,17 @@ const statusSelectMenu = document.getElementById("statusSelectMenu");
 const genreFilter = document.getElementById("genreFilter");
 const sortSelect = document.getElementById("sortSelect");
 const addItemBtn = document.getElementById("addItemBtn");
+
+// Floating mini-player elements
+const miniPlayer = document.getElementById("miniPlayer");
+const miniPlayerCover = document.getElementById("miniPlayerCover");
+const miniPlayerTitle = document.getElementById("miniPlayerTitle");
+const miniPlayerArtist = document.getElementById("miniPlayerArtist");
+const miniPlayerToggleBtn = document.getElementById("miniPlayerToggleBtn");
+const miniPlayerTrack = document.getElementById("miniPlayerTrack");
+const miniPlayerFill = document.getElementById("miniPlayerFill");
+const miniPlayerTime = document.getElementById("miniPlayerTime");
+const miniPlayerCloseBtn = document.getElementById("miniPlayerCloseBtn");
 
 // Auth modal
 const authModal = document.getElementById("authModal");
@@ -113,10 +128,12 @@ const itemViewModal = document.getElementById("itemViewModal");
 const viewItemCategory = document.getElementById("viewItemCategory");
 const viewItemPoster = document.getElementById("viewItemPoster");
 const viewItemTitle = document.getElementById("viewItemTitle");
+const viewItemArtist = document.getElementById("viewItemArtist");
 const viewItemMeta = document.getElementById("viewItemMeta");
 const viewItemRating = document.getElementById("viewItemRating");
 const viewItemExtRating = document.getElementById("viewItemExtRating");
 const viewItemStatus = document.getElementById("viewItemStatus");
+const viewItemPlayBtn = document.getElementById("viewItemPlayBtn");
 const viewItemDescWrap = document.getElementById("viewItemDescWrap");
 const viewItemDescription = document.getElementById("viewItemDescription");
 const viewItemDescToggle = document.getElementById("viewItemDescToggle");
@@ -135,13 +152,16 @@ const mediaLookupInput = document.getElementById("mediaLookupInput");
 const mediaLookupSpinner = document.getElementById("mediaLookupSpinner");
 const mediaLookupResults = document.getElementById("mediaLookupResults");
 
+const posterSlot = document.getElementById("posterSlot");
 const posterSlotImg = document.getElementById("posterSlotImg");
 const posterSlotFallback = document.getElementById("posterSlotFallback");
 const modalEmptyHint = document.getElementById("modalEmptyHint");
 const modalInfoContent = document.getElementById("modalInfoContent");
 const modalItemTitle = document.getElementById("modalItemTitle");
+const modalItemArtist = document.getElementById("modalItemArtist");
 const modalItemMeta = document.getElementById("modalItemMeta");
 const modalExtRatingPill = document.getElementById("modalExtRatingPill");
+const modalPlayBtn = document.getElementById("modalPlayBtn");
 const modalOverviewWrap = document.getElementById("modalOverviewWrap");
 const modalOverviewText = document.getElementById("modalOverviewText");
 const modalOverviewToggle = document.getElementById("modalOverviewToggle");
@@ -220,6 +240,13 @@ function formatVotes(votes) {
   return String(n);
 }
 
+function formatAudioTime(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const m = Math.floor(s / 60);
+  const rem = String(s % 60).padStart(2, "0");
+  return `${m}:${rem}`;
+}
+
 function formatExtRatingLine(extRating, extVotes, extSource) {
   if (!extRating) return "";
   const votesLabel = extVotes ? ` · ${formatVotes(extVotes)} votes` : "";
@@ -234,6 +261,141 @@ function splitGenres(genreStr) {
     .filter(Boolean);
 }
 
+function formatItemMeta(item, includeAlbum = false) {
+  const parts = [item.year || "", item.genre || ""];
+  if (includeAlbum && item.album) parts.push(item.album);
+  return parts.filter(Boolean).join(" · ");
+}
+
+// --- Audio Preview Mini-Player Controller ---
+function isTrackCurrentlyPlaying(key) {
+  return Boolean(playingTrack && playingTrack.key === key && !previewAudio.paused);
+}
+
+function syncAudioButtonsUI() {
+  const activeKey = playingTrack?.key || "";
+  const isPlaying = Boolean(activeKey && !previewAudio.paused);
+
+  // Sync card cover buttons
+  itemsGrid.querySelectorAll("[data-preview-key]").forEach((btn) => {
+    const match = isPlaying && btn.dataset.previewKey === activeKey;
+    btn.classList.toggle("is-playing", match);
+    btn.textContent = match ? "⏸" : "▶";
+    btn.closest(".media-card")?.classList.toggle("is-playing-card", match);
+  });
+
+  // Sync View modal button
+  if (activeViewItem && isSafeUrl(activeViewItem.previewUrl)) {
+    const match = isPlaying && activeKey === activeViewItem.previewUrl;
+    viewItemPlayBtn.classList.toggle("is-playing", match);
+    viewItemPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
+  }
+
+  // Sync Add/Edit modal button
+  if (isSafeUrl(modalDraft.previewUrl)) {
+    const match = isPlaying && activeKey === modalDraft.previewUrl;
+    modalPlayBtn.classList.toggle("is-playing", match);
+    modalPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
+  }
+
+  // Sync floating mini-player
+  miniPlayerToggleBtn.textContent = isPlaying ? "⏸" : "▶";
+}
+
+function showMiniPlayer(track) {
+  miniPlayerTitle.textContent = track.title || "Track";
+  miniPlayerArtist.textContent = track.artist || "Music preview";
+  if (isSafeUrl(track.poster)) {
+    miniPlayerCover.innerHTML = `<img src="${escapeHtml(track.poster)}" alt="" />`;
+  } else {
+    miniPlayerCover.textContent = "🎵";
+  }
+  miniPlayer.classList.remove("hidden");
+  document.body.classList.add("has-mini-player");
+}
+
+function stopPreviewAudio() {
+  previewAudio.pause();
+  previewAudio.removeAttribute("src");
+  previewAudio.load();
+  playingTrack = null;
+  miniPlayerFill.style.width = "0%";
+  miniPlayerTime.textContent = "0:00 / 0:30";
+  miniPlayer.classList.add("hidden");
+  document.body.classList.remove("has-mini-player");
+  syncAudioButtonsUI();
+}
+
+function togglePreviewAudio(track) {
+  if (!track || !isSafeUrl(track.previewUrl)) return;
+  const key = track.previewUrl;
+
+  if (playingTrack && playingTrack.key === key) {
+    if (previewAudio.paused) {
+      previewAudio.play().catch(() => {});
+    } else {
+      previewAudio.pause();
+    }
+    syncAudioButtonsUI();
+    return;
+  }
+
+  playingTrack = {
+    key,
+    id: track.id || "",
+    title: track.title || "Track",
+    artist: track.artist || "",
+    poster: track.poster || "",
+    previewUrl: track.previewUrl,
+  };
+
+  miniPlayerFill.style.width = "0%";
+  miniPlayerTime.textContent = "0:00 / 0:30";
+  showMiniPlayer(playingTrack);
+
+  previewAudio.src = track.previewUrl;
+  previewAudio.currentTime = 0;
+  previewAudio
+    .play()
+    .then(() => syncAudioButtonsUI())
+    .catch(() => {
+      syncAudioButtonsUI();
+    });
+}
+
+previewAudio.addEventListener("timeupdate", () => {
+  const dur = Number.isFinite(previewAudio.duration) && previewAudio.duration > 0 ? previewAudio.duration : 30;
+  const pct = Math.min(100, (previewAudio.currentTime / dur) * 100);
+  miniPlayerFill.style.width = `${pct}%`;
+  miniPlayerTime.textContent = `${formatAudioTime(previewAudio.currentTime)} / ${formatAudioTime(dur)}`;
+});
+
+previewAudio.addEventListener("play", syncAudioButtonsUI);
+previewAudio.addEventListener("pause", syncAudioButtonsUI);
+previewAudio.addEventListener("ended", () => {
+  miniPlayerFill.style.width = "0%";
+  syncAudioButtonsUI();
+});
+
+miniPlayerToggleBtn.addEventListener("click", () => {
+  if (!playingTrack) return;
+  if (previewAudio.paused) {
+    previewAudio.play().catch(() => {});
+  } else {
+    previewAudio.pause();
+  }
+});
+
+miniPlayerTrack.addEventListener("click", (e) => {
+  if (!playingTrack || !Number.isFinite(previewAudio.duration) || previewAudio.duration <= 0) return;
+  const rect = miniPlayerTrack.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  previewAudio.currentTime = ratio * previewAudio.duration;
+});
+
+miniPlayerCloseBtn.addEventListener("click", stopPreviewAudio);
+
+// --- Collapsible 3-line overview ---
 function setupCollapsibleOverview(wrapEl, textEl, toggleBtn, text) {
   const clean = String(text || "").trim();
   if (!clean) {
@@ -409,10 +571,6 @@ function formatRating(rating) {
   return !rating || Number(rating) === 0 ? "—" : rating;
 }
 
-function formatItemMeta(item) {
-  return [item.year || "", item.genre || ""].filter(Boolean).join(" · ");
-}
-
 function openModal(modalEl) {
   modalEl.classList.remove("hidden");
 }
@@ -502,21 +660,33 @@ posterSlotImg.addEventListener("error", () => {
 
 function renderModalMediaCard(loadingBadgeText = "") {
   const hasSelection = Boolean(modalDraft.title);
+  const isMusic = activeTab === "music";
 
+  posterSlot.classList.toggle("is-square", isMusic);
   updatePosterPreview(modalDraft.poster);
   modalEmptyHint.classList.toggle("hidden", hasSelection);
   modalInfoContent.classList.toggle("hidden", !hasSelection);
   saveItemBtn.disabled = !hasSelection;
 
   if (!hasSelection) {
+    modalItemArtist.classList.add("hidden");
     modalExtRatingPill.classList.add("hidden");
+    modalPlayBtn.classList.add("hidden");
     modalOverviewWrap.classList.add("hidden");
     return;
   }
 
   modalItemTitle.textContent = modalDraft.title;
-  const metaText = formatItemMeta(modalDraft);
-  modalItemMeta.textContent = metaText || "Loading details...";
+
+  if (modalDraft.artist) {
+    modalItemArtist.textContent = modalDraft.artist;
+    modalItemArtist.classList.remove("hidden");
+  } else {
+    modalItemArtist.classList.add("hidden");
+  }
+
+  const metaText = formatItemMeta(modalDraft, isMusic);
+  modalItemMeta.textContent = metaText || (loadingBadgeText ? "Loading details..." : "");
 
   if (loadingBadgeText) {
     modalExtRatingPill.textContent = loadingBadgeText;
@@ -535,6 +705,13 @@ function renderModalMediaCard(loadingBadgeText = "") {
     }
   }
 
+  if (isSafeUrl(modalDraft.previewUrl)) {
+    modalPlayBtn.classList.remove("hidden");
+  } else {
+    modalPlayBtn.classList.add("hidden");
+  }
+  syncAudioButtonsUI();
+
   setupCollapsibleOverview(
     modalOverviewWrap,
     modalOverviewText,
@@ -549,10 +726,11 @@ function hideLookupDropdown() {
 
 function renderLookupResults(results) {
   const cfg = CATEGORY_CONFIG[activeTab];
+  const isMusic = activeTab === "music";
   lastLookupResults = results;
 
   if (!results.length) {
-    mediaLookupResults.innerHTML = `<div class="lookup-empty">No matches found. Try another title or English name.</div>`;
+    mediaLookupResults.innerHTML = `<div class="lookup-empty">No matches found. Try another title or artist.</div>`;
     mediaLookupResults.classList.remove("hidden");
     return;
   }
@@ -566,7 +744,7 @@ function renderLookupResults(results) {
         : "";
       return `
         <button type="button" class="lookup-item" data-lookup-index="${idx}">
-          <div class="lookup-thumb">
+          <div class="lookup-thumb ${isMusic ? "is-square" : ""}">
             ${
               thumbSrc
                 ? `<img src="${escapeHtml(thumbSrc)}" alt="" loading="lazy" />`
@@ -638,20 +816,11 @@ function getAllMediaItems() {
     ...catalog.series,
     ...catalog.games,
     ...catalog.books,
+    ...catalog.music,
   ];
 }
 
 function renderQuickStats() {
-  if (activeTab === "music") {
-    quickCount.textContent = "0";
-    quickCountLabel.textContent = "tracks";
-    quickAvg.textContent = "—";
-    quickAvgLabel.textContent = "average";
-    quickDone.textContent = "0";
-    quickDoneLabel.textContent = "listened";
-    return;
-  }
-
   const cfg = CATEGORY_CONFIG[activeTab];
   const list = catalog[activeTab] || [];
   const rated = list.filter((item) => Number(item.rating) > 0);
@@ -668,7 +837,6 @@ function renderQuickStats() {
   quickDoneLabel.textContent = cfg.doneLabel;
 }
 
-// Colored custom status dropdown
 function renderStatusFilter() {
   const cfg = CATEGORY_CONFIG[activeTab];
   if (!STATUS_ORDER.includes(activeStatusFilter)) {
@@ -724,6 +892,7 @@ function renderGenreFilter() {
 
 function renderCatalog() {
   const cfg = CATEGORY_CONFIG[activeTab];
+  const isMusic = activeTab === "music";
   const list = catalog[activeTab] || [];
   addItemBtn.textContent = cfg.addBtn;
 
@@ -735,6 +904,8 @@ function renderCatalog() {
   const filtered = list.filter((item) => {
     const matchesQuery =
       item.title.toLowerCase().includes(query) ||
+      (item.artist || "").toLowerCase().includes(query) ||
+      (item.album || "").toLowerCase().includes(query) ||
       (item.review || "").toLowerCase().includes(query) ||
       (item.description || "").toLowerCase().includes(query) ||
       (item.genre || "").toLowerCase().includes(query);
@@ -778,8 +949,10 @@ function renderCatalog() {
     .map((item) => {
       const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
       const hasPoster = isSafeUrl(item.poster);
+      const hasPreview = isMusic && isSafeUrl(item.previewUrl);
+      const isPlaying = hasPreview && isTrackCurrentlyPlaying(item.previewUrl);
       const isLoadingPoster = !hasPoster && !hasPosterAttemptFailed(item);
-      const metaText = formatItemMeta(item);
+      const metaText = formatItemMeta(item, false);
       const extHtml = item.extRating
         ? `<div class="card-ext-meta">
             <span>★ ${escapeHtml(item.extRating)}</span>
@@ -806,18 +979,31 @@ function renderCatalog() {
           </span>`;
 
       return `
-      <article class="media-card" data-id="${escapeHtml(item.id)}">
-        <div class="poster-wrap ${isLoadingPoster ? "loading" : ""}">
+      <article class="media-card ${isPlaying ? "is-playing-card" : ""}" data-id="${escapeHtml(item.id)}">
+        <div class="poster-wrap ${isMusic ? "is-square" : ""} ${isLoadingPoster ? "loading" : ""}">
           ${
             hasPoster
               ? `<img class="poster-img" src="${escapeHtml(item.poster)}" alt="${escapeHtml(item.title)}" loading="lazy" />`
               : `<span class="poster-fallback">${cfg.icon}</span>`
+          }
+          ${
+            hasPreview
+              ? `<button
+                  type="button"
+                  class="cover-play-btn ${isPlaying ? "is-playing" : ""}"
+                  data-preview-id="${escapeHtml(item.id)}"
+                  data-preview-key="${escapeHtml(item.previewUrl)}"
+                  title="Play 30s preview"
+                  aria-label="Play 30s preview"
+                >${isPlaying ? "⏸" : "▶"}</button>`
+              : ""
           }
         </div>
         <div class="card-body">
           <div class="card-top">
             <div>
               <h3 class="card-title">${escapeHtml(item.title)}</h3>
+              ${item.artist ? `<div class="card-artist">${escapeHtml(item.artist)}</div>` : ""}
               ${metaText ? `<div class="card-meta">${escapeHtml(metaText)}</div>` : ""}
               ${extHtml}
             </div>
@@ -836,7 +1022,11 @@ function renderCatalog() {
       const wrap = img.parentElement;
       if (wrap) {
         wrap.classList.remove("loading");
-        wrap.innerHTML = `<span class="poster-fallback">${cfg.icon}</span>`;
+        img.remove();
+        const fallback = document.createElement("span");
+        fallback.className = "poster-fallback";
+        fallback.textContent = cfg.icon;
+        wrap.prepend(fallback);
       }
     });
   });
@@ -855,7 +1045,8 @@ async function hydrateMissingPosters(category, items) {
 
   for (const item of missing) {
     inFlightPosterIds.add(item.id);
-    const posterUrl = await findPosterOnline(category, item.title);
+    const searchQuery = item.artist ? `${item.title} ${item.artist}` : item.title;
+    const posterUrl = await findPosterOnline(category, searchQuery);
     inFlightPosterIds.delete(item.id);
 
     if (posterUrl) {
@@ -874,16 +1065,14 @@ async function hydrateMissingPosters(category, items) {
       if (wrap) {
         wrap.classList.remove("loading");
         if (posterUrl) {
+          const fallback = wrap.querySelector(".poster-fallback");
+          if (fallback) fallback.remove();
           const img = document.createElement("img");
           img.className = "poster-img";
           img.src = posterUrl;
           img.alt = item.title;
           img.loading = "lazy";
-          img.addEventListener("error", () => {
-            wrap.innerHTML = `<span class="poster-fallback">${CATEGORY_CONFIG[category].icon}</span>`;
-          });
-          wrap.innerHTML = "";
-          wrap.appendChild(img);
+          wrap.prepend(img);
         }
       }
     }
@@ -892,16 +1081,9 @@ async function hydrateMissingPosters(category, items) {
 
 function renderActiveView() {
   renderQuickStats();
-  if (activeTab === "music") {
-    catalogSection.classList.add("hidden");
-    musicSection.classList.remove("hidden");
-  } else {
-    musicSection.classList.add("hidden");
-    catalogSection.classList.remove("hidden");
-    renderStatusFilter();
-    renderGenreFilter();
-    renderCatalog();
-  }
+  renderStatusFilter();
+  renderGenreFilter();
+  renderCatalog();
 }
 
 function renderCategoryStats(categoryKey) {
@@ -1007,11 +1189,6 @@ function renderCategoryStats(categoryKey) {
   `;
 }
 
-function renderMusicStats() {
-  statsModalTitle.textContent = "Stats: 🎵 Music";
-  statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 24px 0;">Music section is empty for now.</p>`;
-}
-
 function renderGlobalStats() {
   statsModalTitle.textContent = "Overall Profile Stats";
   const allMedia = getAllMediaItems();
@@ -1105,10 +1282,8 @@ function renderGlobalStats() {
 }
 
 function renderDetailedStats() {
-  statsCurrentTabBtn.textContent =
-    activeTab === "music"
-      ? "🎵 Music"
-      : `${CATEGORY_CONFIG[activeTab].icon} ${CATEGORY_CONFIG[activeTab].name}`;
+  const cfg = CATEGORY_CONFIG[activeTab];
+  statsCurrentTabBtn.textContent = `${cfg.icon} ${cfg.name}`;
 
   statsTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.statsMode === statsViewMode);
@@ -1116,8 +1291,6 @@ function renderDetailedStats() {
 
   if (statsViewMode === "all") {
     renderGlobalStats();
-  } else if (activeTab === "music") {
-    renderMusicStats();
   } else {
     renderCategoryStats(activeTab);
   }
@@ -1127,11 +1300,21 @@ function renderDetailedStats() {
 function openItemViewModal(item) {
   activeViewItem = item;
   const cfg = CATEGORY_CONFIG[activeTab];
+  const isMusic = activeTab === "music";
   const status = STATUS_ORDER.includes(item.status) ? item.status : "none";
 
   viewItemCategory.textContent = `${cfg.icon} ${cfg.name}`;
+  viewItemPoster.classList.toggle("is-square", isMusic);
   viewItemTitle.textContent = item.title;
-  viewItemMeta.textContent = formatItemMeta(item);
+
+  if (item.artist) {
+    viewItemArtist.textContent = item.artist;
+    viewItemArtist.classList.remove("hidden");
+  } else {
+    viewItemArtist.classList.add("hidden");
+  }
+
+  viewItemMeta.textContent = formatItemMeta(item, isMusic);
 
   viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
   viewItemRating.textContent = Number(item.rating) > 0 ? `Your rating: ${item.rating}/10` : "Unrated";
@@ -1146,6 +1329,13 @@ function openItemViewModal(item) {
 
   viewItemStatus.className = `status-badge status-${status}`;
   viewItemStatus.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, status))}</span>`;
+
+  if (isSafeUrl(item.previewUrl)) {
+    viewItemPlayBtn.classList.remove("hidden");
+  } else {
+    viewItemPlayBtn.classList.add("hidden");
+  }
+  syncAudioButtonsUI();
 
   if (item.review) {
     viewItemReview.textContent = item.review;
@@ -1176,11 +1366,14 @@ function openItemViewModal(item) {
 
 // --- Add / Edit modal ---
 function openItemModal(item = null) {
-  if (!isOwner || activeTab === "music") return;
+  if (!isOwner) return;
   detailsRequestSeq++;
   const cfg = CATEGORY_CONFIG[activeTab];
   posterSlotFallback.textContent = cfg.icon;
-  mediaLookupInput.placeholder = `Search ${cfg.name.toLowerCase()} (${cfg.titlePlaceholder})...`;
+  mediaLookupInput.placeholder =
+    activeTab === "music"
+      ? `Search tracks or artists (${cfg.titlePlaceholder})...`
+      : `Search ${cfg.name.toLowerCase()} (${cfg.titlePlaceholder})...`;
   mediaLookupInput.value = "";
   mediaLookupSpinner.classList.add("hidden");
   hideLookupDropdown();
@@ -1191,9 +1384,12 @@ function openItemModal(item = null) {
     itemIdInput.value = item.id;
     modalDraft = {
       title: item.title || "",
+      artist: item.artist || "",
+      album: item.album || "",
       year: item.year || "",
       genre: item.genre || "",
       poster: item.poster || "",
+      previewUrl: item.previewUrl || "",
       description: item.description || "",
       extRating: item.extRating || "",
       extVotes: Number(item.extVotes) || 0,
@@ -1353,7 +1549,7 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 5,
+    version: 6,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
@@ -1428,9 +1624,12 @@ mediaLookupResults.addEventListener("click", async (e) => {
 
   modalDraft = {
     title: picked.title || "",
+    artist: picked.artist || "",
+    album: picked.album || "",
     year: picked.year || "",
     genre: picked.genre || "",
     poster: picked.poster || "",
+    previewUrl: picked.previewUrl || "",
     description: picked.description || "",
     extRating: picked.extRating || "",
     extVotes: Number(picked.extVotes) || 0,
@@ -1439,7 +1638,7 @@ mediaLookupResults.addEventListener("click", async (e) => {
 
   mediaLookupInput.value = "";
   hideLookupDropdown();
-  renderModalMediaCard("⏳ Loading rating & details...");
+  renderModalMediaCard("⏳ Loading details...");
 
   const reqId = ++detailsRequestSeq;
   const details = await fetchMediaDetails(activeTab, picked);
@@ -1447,9 +1646,12 @@ mediaLookupResults.addEventListener("click", async (e) => {
 
   modalDraft = {
     title: details.title || modalDraft.title,
+    artist: details.artist || modalDraft.artist,
+    album: details.album || modalDraft.album,
     year: details.year || modalDraft.year,
     genre: details.genre || modalDraft.genre,
     poster: details.poster || modalDraft.poster,
+    previewUrl: details.previewUrl || modalDraft.previewUrl,
     description: details.description || modalDraft.description,
     extRating: details.extRating || modalDraft.extRating,
     extVotes: details.extVotes ?? modalDraft.extVotes,
@@ -1457,6 +1659,17 @@ mediaLookupResults.addEventListener("click", async (e) => {
   };
 
   renderModalMediaCard();
+});
+
+// Inline audio preview buttons in modals
+viewItemPlayBtn.addEventListener("click", () => {
+  if (activeViewItem) togglePreviewAudio(activeViewItem);
+});
+
+modalPlayBtn.addEventListener("click", () => {
+  if (isSafeUrl(modalDraft.previewUrl)) {
+    togglePreviewAudio(modalDraft);
+  }
 });
 
 // --- Settings popover, Theme & Color events ---
@@ -1559,7 +1772,6 @@ statusSelectMenu.addEventListener("click", (e) => {
   renderCatalog();
 });
 
-// Close popovers on outside click
 document.addEventListener("click", (e) => {
   if (!settingsPopover.classList.contains("hidden") && !settingsWrap.contains(e.target)) {
     settingsPopover.classList.add("hidden");
@@ -1670,6 +1882,16 @@ sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
 
 itemsGrid.addEventListener("click", async (e) => {
+  // Play / Pause audio preview right from card cover
+  const playBtn = e.target.closest("[data-preview-id]");
+  if (playBtn) {
+    e.stopPropagation();
+    const id = playBtn.dataset.previewId;
+    const item = (catalog[activeTab] || []).find((entry) => entry.id === id);
+    if (item) togglePreviewAudio(item);
+    return;
+  }
+
   const statusBtn = e.target.closest("[data-status-toggle]");
   if (statusBtn && isOwner) {
     e.stopPropagation();
@@ -1738,11 +1960,14 @@ itemForm.addEventListener("submit", async (e) => {
     const parsedYear = Number(modalDraft.year);
     const payload = {
       title: modalDraft.title,
+      artist: modalDraft.artist || "",
+      album: modalDraft.album || "",
       year: parsedYear > 1880 ? parsedYear : null,
       genre: modalDraft.genre || "",
       rating: Number(itemRatingInput.value),
       status: modalCurrentStatus,
       poster: modalDraft.poster || "",
+      previewUrl: modalDraft.previewUrl || "",
       review: itemReviewInput.value.trim(),
       description: modalDraft.description || "",
       extRating: modalDraft.extRating || "",
@@ -1781,6 +2006,9 @@ deleteItemBtn.addEventListener("click", async () => {
 
   try {
     await dbDeleteMediaItem(id);
+    if (playingTrack && playingTrack.id === id) {
+      stopPreviewAudio();
+    }
     catalog[activeTab] = catalog[activeTab].filter((m) => m.id !== id);
     clearPosterFailed(id);
     renderActiveView();
@@ -1835,7 +2063,6 @@ importFileInput.addEventListener("change", async () => {
   importFileInput.value = "";
 });
 
-// Clickable quick-stats pill opens detailed stats
 quickStatsBtn.addEventListener("click", () => {
   statsViewMode = "current";
   renderDetailedStats();

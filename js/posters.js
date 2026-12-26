@@ -449,6 +449,104 @@ async function fetchOpenLibraryDetails(workKey) {
   };
 }
 
+// --- MUSIC TRACKS: Apple iTunes (JSONP) + Deezer (JSONP fallback) ---
+function formatTrackDuration(seconds) {
+  const sec = Math.round(Number(seconds) || 0);
+  if (!sec || sec <= 0) return "";
+  const m = Math.floor(sec / 60);
+  const s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+async function searchItunesTracks(query) {
+  const country = hasCyrillic(query) ? "kz" : "us";
+  const url =
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}` +
+    `&media=music&entity=song&country=${country}&limit=8`;
+
+  const data = await fetchJsonp(url, 3800);
+  if (!data?.results?.length) return [];
+
+  return data.results
+    .filter((item) => item.trackName)
+    .map((item) => {
+      const year = parseYear(item.releaseDate);
+      const genre = item.primaryGenreName || "";
+      const artist = item.artistName || "";
+      const album = item.collectionName || "";
+      const thumb = item.artworkUrl100 || "";
+      const poster = thumb ? thumb.replace("100x100bb", "600x600bb") : "";
+      const duration = item.trackTimeMillis ? formatTrackDuration(item.trackTimeMillis / 1000) : "";
+
+      return {
+        provider: "itunes_music",
+        title: item.trackName,
+        artist,
+        album,
+        year,
+        genre,
+        poster,
+        thumb,
+        previewUrl: item.previewUrl || "",
+        duration,
+        description: "",
+        extRating: "",
+        extVotes: 0,
+        extSource: "",
+        subtitle: [artist, year, album].filter(Boolean).join(" · "),
+      };
+    });
+}
+
+async function searchDeezerTracks(query) {
+  const url =
+    `https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=8&output=jsonp`;
+  const data = await fetchJsonp(url, 4200);
+  if (!data?.data?.length) return [];
+
+  return data.data
+    .filter((item) => item.title)
+    .map((item) => {
+      const artist = item.artist?.name || "";
+      const album = item.album?.title || "";
+      const thumb = item.album?.cover_medium || item.album?.cover || "";
+      const poster = item.album?.cover_big || item.album?.cover_xl || thumb;
+      const duration = formatTrackDuration(item.duration);
+
+      return {
+        provider: "deezer",
+        albumId: item.album?.id || null,
+        title: item.title,
+        artist,
+        album,
+        year: "",
+        genre: "",
+        poster,
+        thumb,
+        previewUrl: item.preview || "",
+        duration,
+        description: "",
+        extRating: "",
+        extVotes: 0,
+        extSource: "",
+        subtitle: [artist, album, duration].filter(Boolean).join(" · "),
+      };
+    });
+}
+
+async function fetchDeezerAlbumDetails(albumId) {
+  if (!albumId) return null;
+  const data = await fetchJsonp(
+    `https://api.deezer.com/album/${encodeURIComponent(albumId)}?output=jsonp`,
+    3500
+  );
+  if (!data || data.error) return null;
+
+  const year = parseYear(data.release_date);
+  const genre = data.genres?.data?.[0]?.name || "";
+  return { year, genre };
+}
+
 // --- Wikipedia search & lookup (strict category filtering + Wikidata/IMDb enrichment) ---
 function scoreWikiPageForCategory(category, page) {
   const title = (page.title || "").toLowerCase();
@@ -494,6 +592,18 @@ function scoreWikiPageForCategory(category, page) {
     if (mentionsSeries) return 100 - (page.index || 0);
   }
 
+  if (category === "music") {
+    const mentionsSong =
+      /\b(song|single|track|ballad|composition|recorded by)\b|песня|сингл|композиция/i.test(
+        `${title} ${desc} ${intro}`
+      );
+    const mentionsNonSong = /\b(film|video game|television series|novel)\b|фильм|видеоигра/i.test(
+      `${title} ${desc}`
+    );
+    if (mentionsNonSong && !mentionsSong) return -500;
+    if (mentionsSong) return 100 - (page.index || 0);
+  }
+
   return 10 - (page.index || 0);
 }
 
@@ -504,6 +614,7 @@ async function fetchWikiPage(query, category = "movies", customHint = "") {
     series: lang === "ru" ? "сериал" : "TV series",
     games: lang === "ru" ? "игра" : "video game",
     books: lang === "ru" ? "книга" : "novel",
+    music: lang === "ru" ? "песня" : "song",
   };
   const hint = customHint || defaultHints[category] || "";
   const searchTerm = `${query} ${hint}`.trim();
@@ -546,6 +657,7 @@ async function searchWikipediaFallback(category, query) {
     series: lang === "ru" ? "сериал" : "TV series",
     games: lang === "ru" ? "игра" : "video game",
     books: lang === "ru" ? "книга" : "novel",
+    music: lang === "ru" ? "песня" : "song",
   };
   const searchTerm = `${query} ${hints[category] || ""}`.trim();
   const url =
@@ -604,6 +716,9 @@ async function searchMediaOnline(category, query) {
     results = await searchGames(clean);
   } else if (category === "books") {
     results = await searchBooks(clean);
+  } else if (category === "music") {
+    results = await searchItunesTracks(clean);
+    if (!results.length) results = await searchDeezerTracks(clean);
   }
 
   if (!results.length) {
@@ -613,9 +728,49 @@ async function searchMediaOnline(category, query) {
   return results;
 }
 
-// Enriches picked item with exact Year, Genre, Overview, and real IMDb/Steam/OpenLibrary ratings & votes
+// Enriches picked item with exact Year, Genre, Overview, and ratings/votes
 async function fetchMediaDetails(category, picked) {
   if (!picked) return {};
+
+  if (category === "music") {
+    const merged = {};
+
+    // Fill Year & Genre for Deezer tracks from album endpoint
+    if (picked.provider === "deezer" && picked.albumId) {
+      const albumMeta = await fetchDeezerAlbumDetails(picked.albumId);
+      if (albumMeta?.year) merged.year = albumMeta.year;
+      if (albumMeta?.genre) merged.genre = albumMeta.genre;
+    }
+
+    // Try fetching a short Wikipedia background summary for the song
+    const wikiQuery = [picked.title, picked.artist].filter(Boolean).join(" ");
+    const wiki = await fetchWikiPage(wikiQuery, "music");
+    if (wiki?.description) {
+      const titleWord = (picked.title || "").split(/\s+/)[0]?.toLowerCase() || "";
+      const artistWord = (picked.artist || "").split(/\s+/)[0]?.toLowerCase() || "";
+      const introLower = wiki.description.toLowerCase();
+      if (
+        (!artistWord || introLower.includes(artistWord)) &&
+        (!titleWord || introLower.includes(titleWord))
+      ) {
+        merged.description = wiki.description;
+      }
+      if (!picked.year && !merged.year && wiki.year) {
+        merged.year = wiki.year;
+      }
+    }
+
+    if (!merged.description && (picked.album || picked.duration)) {
+      merged.description = [
+        picked.album ? `Album: ${picked.album}` : "",
+        picked.duration ? `Duration: ${picked.duration}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
+
+    return merged;
+  }
 
   if (picked.provider === "omdb" && picked.imdbId) {
     const details = await fetchOmdbDetails(picked.imdbId);

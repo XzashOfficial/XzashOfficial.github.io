@@ -102,6 +102,23 @@ const CATEGORY_CONFIG = {
       dropped: "Dropped",
     },
   },
+  music: {
+    icon: "🎵",
+    name: "Music",
+    countLabel: "tracks",
+    doneLabel: "listened",
+    addBtn: "+ Add Track",
+    modalAdd: "Add Track",
+    modalEdit: "Edit Track",
+    titlePlaceholder: "e.g. Blinding Lights",
+    statuses: {
+      none: "No Status",
+      plan: "To Listen",
+      active: "Listening",
+      done: "Listened",
+      dropped: "Dropped",
+    },
+  },
 };
 
 const DEFAULT_PROFILE = {
@@ -118,6 +135,7 @@ function createEmptyCatalog() {
     series: [],
     games: [],
     books: [],
+    music: [],
   };
 }
 
@@ -164,7 +182,8 @@ function readLocalBrowserData() {
       (catalog.movies?.length || 0) +
       (catalog.series?.length || 0) +
       (catalog.games?.length || 0) +
-      (catalog.books?.length || 0);
+      (catalog.books?.length || 0) +
+      (catalog.music?.length || 0);
 
     if (!totalItems) return null;
     return { profile, catalog, totalItems };
