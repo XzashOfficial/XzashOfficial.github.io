@@ -24,6 +24,9 @@
     <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
       🏠 My Profile
     </button>
+    <button class="top-pill-btn" id="openPeopleBtn" title="Find users & friends">
+      👥 People
+    </button>
     <button class="top-pill-btn accent" id="openAuthBtn">
       🔐 Sign In
     </button>
@@ -108,6 +111,29 @@
         <h1 class="profile-name" id="profileName">XzashOfficial</h1>
         <div class="profile-handle" id="profileHandle">@xzashofficial</div>
         <p class="profile-bio" id="profileBio">Personal catalog of movies, games, TV shows, and honest ratings</p>
+
+        <!-- Social counters: Friends & Followers -->
+        <div class="profile-social-stats" id="profileSocialStats">
+          <button type="button" class="social-stat-btn" id="friendsCountBtn" title="View mutual friends">
+            <strong id="friendsCountVal">0</strong>
+            <span>friends</span>
+          </button>
+          <span class="social-stat-dot">·</span>
+          <button type="button" class="social-stat-btn" id="followersCountBtn" title="View followers">
+            <strong id="followersCountVal">0</strong>
+            <span>followers</span>
+          </button>
+        </div>
+
+        <!-- Follow / Mutual Friend + Compare buttons (shown when viewing another user) -->
+        <div class="profile-social-actions hidden" id="profileSocialActions">
+          <button type="button" class="btn-primary social-action-btn" id="followToggleBtn">
+            + Follow
+          </button>
+          <button type="button" class="btn-secondary social-action-btn hidden" id="compareProfileBtn">
+            ⚡ Compare
+          </button>
+        </div>
       </div>
     </header>
 
@@ -155,7 +181,7 @@
       <button class="tab-btn" data-tab="music">🎵 Music</button>
     </nav>
 
-    <!-- Unified Catalog section (Movies / TV Shows / Games / Books / Music) -->
+    <!-- Unified Catalog section -->
     <main id="catalogSection">
       <div class="toolbar">
         <input
@@ -203,7 +229,7 @@
     </main>
   </div>
 
-  <!-- Floating Audio Mini-Player bar (appears when playing a 30s track preview) -->
+  <!-- Floating Audio Mini-Player bar -->
   <div class="mini-player hidden" id="miniPlayer" role="region" aria-label="Audio preview player">
     <div class="mini-player-left">
       <div class="mini-player-cover" id="miniPlayerCover">🎵</div>
@@ -249,6 +275,50 @@
     <button type="button" class="mini-player-close" id="miniPlayerCloseBtn" title="Close player">
       ✕
     </button>
+  </div>
+
+  <!-- People / User Search modal -->
+  <div class="modal-backdrop hidden" id="peopleModal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h2>👥 People</h2>
+        <button class="modal-close" data-close="peopleModal">✕</button>
+      </div>
+
+      <div class="stats-tabs" id="peopleTabs">
+        <button type="button" class="stats-tab-btn active" data-people-tab="all">🌐 All Users</button>
+        <button type="button" class="stats-tab-btn hidden" data-people-tab="friends" id="peopleFriendsTab">🤝 Friends</button>
+        <button type="button" class="stats-tab-btn hidden" data-people-tab="following" id="peopleFollowingTab">⭐ Following</button>
+      </div>
+
+      <input
+        type="text"
+        id="peopleSearchInput"
+        class="input full-width people-search-input"
+        placeholder="Search by username or display name..."
+        autocomplete="off"
+      />
+
+      <div class="user-list" id="peopleList"></div>
+    </div>
+  </div>
+
+  <!-- Profile Connections modal (Friends / Followers / Following) -->
+  <div class="modal-backdrop hidden" id="connectionsModal">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h2 id="connectionsModalTitle">Connections</h2>
+        <button class="modal-close" data-close="connectionsModal">✕</button>
+      </div>
+
+      <div class="stats-tabs" id="connectionsTabs">
+        <button type="button" class="stats-tab-btn active" data-conn-tab="friends" id="connFriendsTab">🤝 Friends</button>
+        <button type="button" class="stats-tab-btn" data-conn-tab="followers" id="connFollowersTab">👥 Followers</button>
+        <button type="button" class="stats-tab-btn" data-conn-tab="following" id="connFollowingTab">➡️ Following</button>
+      </div>
+
+      <div class="user-list" id="connectionsList"></div>
+    </div>
   </div>
 
   <!-- Auth modal -->
@@ -346,6 +416,7 @@
         </div>
       </div>
       <div class="modal-actions">
+        <button type="button" class="btn-primary hidden" id="viewItemStealBtn">+ Add to my Watchlist</button>
         <div class="modal-actions-right">
           <button type="button" class="btn-secondary" data-close="itemViewModal">Close</button>
           <button type="button" class="btn-primary hidden" id="viewItemEditBtn">✏️ Edit</button>
@@ -364,7 +435,6 @@
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
 
-        <!-- Live search bar (visible only when adding) -->
         <div class="lookup-wrap" id="mediaLookupWrap">
           <label class="field">
             <span id="mediaLookupLabel">🔍 Search database</span>
@@ -382,7 +452,6 @@
           <div class="lookup-dropdown hidden" id="mediaLookupResults"></div>
         </div>
 
-        <!-- Read-only info card populated from database -->
         <div class="selected-media-card" id="selectedMediaCard">
           <div class="poster-slot" id="posterSlot">
             <img id="posterSlotImg" class="hidden" alt="Selected poster" />
@@ -412,7 +481,6 @@
           </div>
         </div>
 
-        <!-- Editable controls: Status, Rating, Review -->
         <div class="field">
           <span>Status (click to cycle)</span>
           <button type="button" class="status-cycle-btn status-none modal-status-btn" id="itemStatusBtn">
@@ -442,7 +510,7 @@
     </div>
   </div>
 
-  <!-- Profile settings modal -->
+  <!-- Profile settings modal (with custom avatar photo upload) -->
   <div class="modal-backdrop hidden" id="profileModal">
     <div class="modal">
       <div class="modal-header">
@@ -450,8 +518,23 @@
         <button class="modal-close" data-close="profileModal">✕</button>
       </div>
       <form id="profileForm" class="modal-form">
+        <div class="field">
+          <span>Profile Photo</span>
+          <div class="avatar-upload-row">
+            <div class="avatar-upload-preview" id="avatarUploadPreview">🎬</div>
+            <div class="avatar-upload-controls">
+              <div class="avatar-upload-btns">
+                <button type="button" class="btn-secondary" id="uploadAvatarBtn">📷 Upload photo</button>
+                <button type="button" class="btn-link hidden" id="removeAvatarBtn">Remove photo</button>
+              </div>
+              <span class="avatar-upload-hint">Auto-cropped square · JPG, PNG, WebP</span>
+              <input type="file" id="avatarFileInput" accept="image/*" class="hidden" />
+            </div>
+          </div>
+        </div>
+
         <label class="field">
-          <span>Avatar (emoji or 1–2 letters)</span>
+          <span>Fallback Emoji (used if no photo)</span>
           <input type="text" id="inputAvatar" class="input" maxlength="4" required />
           <div class="emoji-presets" id="emojiPresets">
             <button type="button" class="emoji-chip">🎬</button>
@@ -462,6 +545,7 @@
             <button type="button" class="emoji-chip">⚡</button>
           </div>
         </label>
+
         <label class="field">
           <span>Display name</span>
           <input type="text" id="inputName" class="input" maxlength="40" required />
@@ -489,7 +573,7 @@
     </div>
   </div>
 
-  <!-- Detailed stats modal -->
+  <!-- Detailed stats & Taste Comparison modal -->
   <div class="modal-backdrop hidden" id="statsModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -502,6 +586,9 @@
         </button>
         <button type="button" class="stats-tab-btn" data-stats-mode="all">
           🌐 Full Profile
+        </button>
+        <button type="button" class="stats-tab-btn hidden" data-stats-mode="compare" id="statsCompareTabBtn">
+          ⚡ Compare
         </button>
       </div>
       <div class="stats-body" id="statsBody"></div>

@@ -5,7 +5,8 @@ const DEFAULT_FEATURED_USERNAME = "xzashofficial";
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const PROFILE_COLUMNS = "id, username, display_name, avatar, bio, accent_color, neon_enabled";
+const PROFILE_COLUMNS =
+  "id, username, display_name, avatar, avatar_url, bio, accent_color, neon_enabled";
 const MEDIA_COLUMNS =
   "id, category, title, year, genre, rating, status, poster, review, description, ext_rating, ext_votes, ext_source, artist, album, preview_url";
 
@@ -16,6 +17,7 @@ function mapProfileRow(row) {
     username: row.username,
     name: row.display_name || row.username,
     avatar: row.avatar || "🎬",
+    avatarUrl: row.avatar_url || "",
     bio: row.bio || "",
     accentColor: /^#[0-9a-f]{6}$/i.test(row.accent_color || "")
       ? row.accent_color
@@ -70,12 +72,44 @@ async function dbGetProfileById(userId) {
   return mapProfileRow(data);
 }
 
+async function dbGetProfilesByIds(userIds) {
+  const uniqueIds = [...new Set((userIds || []).filter(Boolean))];
+  if (!uniqueIds.length) return [];
+
+  const { data, error } = await sb
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .in("id", uniqueIds);
+
+  if (error) throw error;
+  return (data || []).map(mapProfileRow);
+}
+
+async function dbSearchProfiles(query = "", limit = 40) {
+  const clean = String(query || "").trim();
+  let req = sb.from("profiles").select(PROFILE_COLUMNS).order("username", { ascending: true }).limit(limit);
+
+  if (clean) {
+    const safe = clean.replace(/[,%()]/g, "");
+    if (safe) {
+      req = req.or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`);
+    }
+  }
+
+  const { data, error } = await req;
+  if (error) throw error;
+  return (data || []).map(mapProfileRow);
+}
+
 async function dbUpdateProfile(userId, updates) {
   const payload = {
     display_name: updates.name,
     avatar: updates.avatar,
     bio: updates.bio,
   };
+  if ("avatarUrl" in updates) {
+    payload.avatar_url = updates.avatarUrl || "";
+  }
   if (typeof updates.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(updates.accentColor)) {
     payload.accent_color = updates.accentColor.toLowerCase();
   }
@@ -111,6 +145,47 @@ async function dbUpdateProfileAppearance(userId, accentColor, neonEnabled) {
 
   if (error) throw error;
   return mapProfileRow(data);
+}
+
+// --- Social Graph: Follows & Mutual Friends ---
+async function dbGetFollowGraph(userId) {
+  const { data, error } = await sb
+    .from("follows")
+    .select("follower_id, following_id")
+    .or(`follower_id.eq.${userId},following_id.eq.${userId}`);
+
+  if (error) throw error;
+
+  const followerIds = [];
+  const followingIds = [];
+  (data || []).forEach((row) => {
+    if (row.following_id === userId) followerIds.push(row.follower_id);
+    if (row.follower_id === userId) followingIds.push(row.following_id);
+  });
+
+  const followingSet = new Set(followingIds);
+  const friendIds = followerIds.filter((id) => followingSet.has(id));
+
+  return { followerIds, followingIds, friendIds };
+}
+
+async function dbFollowUser(followerId, followingId) {
+  const { error } = await sb
+    .from("follows")
+    .upsert(
+      { follower_id: followerId, following_id: followingId },
+      { onConflict: "follower_id,following_id", ignoreDuplicates: true }
+    );
+  if (error) throw error;
+}
+
+async function dbUnfollowUser(followerId, followingId) {
+  const { error } = await sb
+    .from("follows")
+    .delete()
+    .eq("follower_id", followerId)
+    .eq("following_id", followingId);
+  if (error) throw error;
 }
 
 async function dbLoadUserData(userId) {
@@ -188,6 +263,7 @@ async function dbReplaceAllUserData(userId, payload) {
     await dbUpdateProfile(userId, {
       name: String(payload.profile.name || DEFAULT_PROFILE.name).slice(0, 40),
       avatar: String(payload.profile.avatar || DEFAULT_PROFILE.avatar).slice(0, 4),
+      avatarUrl: String(payload.profile.avatarUrl || payload.profile.avatar_url || ""),
       bio: String(payload.profile.bio || "").slice(0, 140),
       accentColor: payload.profile.accentColor,
       neonEnabled: payload.profile.neonEnabled,

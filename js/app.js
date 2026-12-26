@@ -4,14 +4,24 @@ let viewedProfile = null;
 let isOwner = false;
 
 let catalog = createEmptyCatalog();
+let myCatalog = null; // Cached catalog of the logged-in user (for Steal & Taste Comparison)
 let failedPosters = loadFailedPosters();
 let currentTheme = loadSavedTheme();
+
+// Social graph state
+let viewedFollowGraph = { followerIds: [], followingIds: [], friendIds: [] };
+let myFollowingSet = new Set();
+let myFollowerSet = new Set();
 
 let activeTab = "movies";
 let activeStatusFilter = "all";
 let statsViewMode = "current";
 let authMode = "login";
 let activeViewItem = null;
+let peopleTab = "all";
+let connectionsTab = "friends";
+let peopleSearchTimer = null;
+let profileModalAvatarUrl = "";
 const inFlightPosterIds = new Set();
 
 // Live lookup & read-only media metadata draft for Add/Edit modal
@@ -26,7 +36,7 @@ const previewAudio = new Audio();
 previewAudio.preload = "none";
 let currentVolume = loadSavedVolume();
 let lastNonZeroVolume = currentVolume > 0 ? currentVolume : 0.7;
-let playingTrack = null; // { key, title, artist, poster, previewUrl }
+let playingTrack = null;
 
 function createEmptyDraft() {
   return {
@@ -46,6 +56,7 @@ function createEmptyDraft() {
 
 // Top bar & unified Settings popover
 const myProfileBtn = document.getElementById("myProfileBtn");
+const openPeopleBtn = document.getElementById("openPeopleBtn");
 const openAuthBtn = document.getElementById("openAuthBtn");
 const settingsWrap = document.getElementById("settingsWrap");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
@@ -75,11 +86,19 @@ const migrationSubtext = document.getElementById("migrationSubtext");
 const migrateLocalBtn = document.getElementById("migrateLocalBtn");
 const dismissMigrationBtn = document.getElementById("dismissMigrationBtn");
 
-// Profile & clickable quick stats pill
+// Profile & social elements
 const avatarBtn = document.getElementById("avatarBtn");
 const profileName = document.getElementById("profileName");
 const profileHandle = document.getElementById("profileHandle");
 const profileBio = document.getElementById("profileBio");
+const friendsCountBtn = document.getElementById("friendsCountBtn");
+const friendsCountVal = document.getElementById("friendsCountVal");
+const followersCountBtn = document.getElementById("followersCountBtn");
+const followersCountVal = document.getElementById("followersCountVal");
+const profileSocialActions = document.getElementById("profileSocialActions");
+const followToggleBtn = document.getElementById("followToggleBtn");
+const compareProfileBtn = document.getElementById("compareProfileBtn");
+
 const quickStatsBtn = document.getElementById("quickStatsBtn");
 const quickCount = document.getElementById("quickCount");
 const quickCountLabel = document.getElementById("quickCountLabel");
@@ -115,6 +134,22 @@ const miniPlayerMuteBtn = document.getElementById("miniPlayerMuteBtn");
 const miniPlayerVolume = document.getElementById("miniPlayerVolume");
 const miniPlayerCloseBtn = document.getElementById("miniPlayerCloseBtn");
 
+// People & Connections modals
+const peopleModal = document.getElementById("peopleModal");
+const peopleTabs = document.getElementById("peopleTabs");
+const peopleFriendsTab = document.getElementById("peopleFriendsTab");
+const peopleFollowingTab = document.getElementById("peopleFollowingTab");
+const peopleSearchInput = document.getElementById("peopleSearchInput");
+const peopleList = document.getElementById("peopleList");
+
+const connectionsModal = document.getElementById("connectionsModal");
+const connectionsModalTitle = document.getElementById("connectionsModalTitle");
+const connectionsTabs = document.getElementById("connectionsTabs");
+const connFriendsTab = document.getElementById("connFriendsTab");
+const connFollowersTab = document.getElementById("connFollowersTab");
+const connFollowingTab = document.getElementById("connFollowingTab");
+const connectionsList = document.getElementById("connectionsList");
+
 // Auth modal
 const authModal = document.getElementById("authModal");
 const authModalTitle = document.getElementById("authModalTitle");
@@ -143,6 +178,7 @@ const viewItemDescription = document.getElementById("viewItemDescription");
 const viewItemDescToggle = document.getElementById("viewItemDescToggle");
 const viewItemReviewWrap = document.getElementById("viewItemReviewWrap");
 const viewItemReview = document.getElementById("viewItemReview");
+const viewItemStealBtn = document.getElementById("viewItemStealBtn");
 const viewItemEditBtn = document.getElementById("viewItemEditBtn");
 
 // Item edit modal & read-only info card
@@ -183,6 +219,10 @@ let modalCurrentStatus = "none";
 // Profile edit modal
 const profileModal = document.getElementById("profileModal");
 const profileForm = document.getElementById("profileForm");
+const avatarUploadPreview = document.getElementById("avatarUploadPreview");
+const uploadAvatarBtn = document.getElementById("uploadAvatarBtn");
+const removeAvatarBtn = document.getElementById("removeAvatarBtn");
+const avatarFileInput = document.getElementById("avatarFileInput");
 const inputAvatar = document.getElementById("inputAvatar");
 const inputName = document.getElementById("inputName");
 const inputBio = document.getElementById("inputBio");
@@ -196,6 +236,7 @@ const statsModal = document.getElementById("statsModal");
 const statsModalTitle = document.getElementById("statsModalTitle");
 const statsTabs = document.getElementById("statsTabs");
 const statsCurrentTabBtn = document.getElementById("statsCurrentTabBtn");
+const statsCompareTabBtn = document.getElementById("statsCompareTabBtn");
 const statsBody = document.getElementById("statsBody");
 
 function escapeHtml(str) {
@@ -208,6 +249,15 @@ function escapeHtml(str) {
 
 function isSafeUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url.trim());
+}
+
+function isSafeAvatarUrl(url) {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  return (
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)
+  );
 }
 
 function isValidHex(hex) {
@@ -234,6 +284,13 @@ function getContrastTextColor(hex) {
   const { r, g, b } = hexToRgb(hex);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.66 ? "#0c0e14" : "#ffffff";
+}
+
+function renderAvatarHtml(profile) {
+  if (profile && isSafeAvatarUrl(profile.avatarUrl)) {
+    return `<img class="avatar-img" src="${escapeHtml(profile.avatarUrl)}" alt="${escapeHtml(profile.name || profile.username || "Avatar")}" />`;
+  }
+  return escapeHtml(profile?.avatar || "🎬");
 }
 
 function formatVotes(votes) {
@@ -269,6 +326,60 @@ function formatItemMeta(item, includeAlbum = false) {
   const parts = [item.year || "", item.genre || ""];
   if (includeAlbum && item.album) parts.push(item.album);
   return parts.filter(Boolean).join(" · ");
+}
+
+function getMediaMatchKey(category, item) {
+  const cleanTitle = String(item?.title || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+  if (category === "music" && item?.artist) {
+    const cleanArtist = String(item.artist).trim().toLowerCase().replace(/\s+/g, " ");
+    return `${category}::${cleanTitle}::${cleanArtist}`;
+  }
+  return `${category}::${cleanTitle}`;
+}
+
+function hasItemInMyCatalog(category, item) {
+  if (!myCatalog || !myCatalog[category] || !item) return false;
+  const targetKey = getMediaMatchKey(category, item);
+  return myCatalog[category].some((entry) => getMediaMatchKey(category, entry) === targetKey);
+}
+
+// Center-crops & compresses an uploaded image file to a crisp 180x180 square data URL
+function resizeImageToAvatarDataUrl(file, size = 180) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        let dataUrl = canvas.toDataURL("image/webp", 0.84);
+        if (!dataUrl.startsWith("data:image/webp")) {
+          dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+        }
+        URL.revokeObjectURL(objectUrl);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not read this image file."));
+    };
+    img.src = objectUrl;
+  });
 }
 
 // --- Audio Preview Mini-Player Controller ---
@@ -644,6 +755,111 @@ function showProfileScreen() {
   profileApp.classList.remove("hidden");
 }
 
+// --- Social Graph Helpers ---
+async function refreshMySocialGraph() {
+  if (!currentUser) {
+    myFollowingSet = new Set();
+    myFollowerSet = new Set();
+    return;
+  }
+  try {
+    const graph = await dbGetFollowGraph(currentUser.id);
+    myFollowingSet = new Set(graph.followingIds);
+    myFollowerSet = new Set(graph.followerIds);
+  } catch {
+    myFollowingSet = new Set();
+    myFollowerSet = new Set();
+  }
+}
+
+async function ensureMyCatalogLoaded() {
+  if (!currentUser) return null;
+  if (isOwner) {
+    myCatalog = catalog;
+    return myCatalog;
+  }
+  if (myCatalog) return myCatalog;
+  const data = await dbLoadUserData(currentUser.id);
+  myCatalog = data.catalog;
+  return myCatalog;
+}
+
+function getRelationTo(targetUserId) {
+  if (!currentUser || !targetUserId || currentUser.id === targetUserId) return "self";
+  const iFollow = myFollowingSet.has(targetUserId);
+  const followsMe = myFollowerSet.has(targetUserId);
+  if (iFollow && followsMe) return "friend";
+  if (iFollow) return "following";
+  if (followsMe) return "follows_me";
+  return "none";
+}
+
+async function toggleFollowForUser(targetUserId) {
+  if (!currentUser) {
+    openAuthModal("login");
+    return false;
+  }
+  if (!targetUserId || targetUserId === currentUser.id) return false;
+
+  const alreadyFollowing = myFollowingSet.has(targetUserId);
+  if (alreadyFollowing) {
+    await dbUnfollowUser(currentUser.id, targetUserId);
+    myFollowingSet.delete(targetUserId);
+  } else {
+    await dbFollowUser(currentUser.id, targetUserId);
+    myFollowingSet.add(targetUserId);
+  }
+
+  // Keep currently viewed profile's counters in sync immediately
+  if (viewedProfile) {
+    if (viewedProfile.id === targetUserId || viewedProfile.id === currentUser.id) {
+      viewedFollowGraph = await dbGetFollowGraph(viewedProfile.id);
+      renderProfileSocialUI();
+    }
+  }
+  return true;
+}
+
+function renderProfileSocialUI() {
+  friendsCountVal.textContent = viewedFollowGraph.friendIds.length;
+  followersCountVal.textContent = viewedFollowGraph.followerIds.length;
+
+  if (!viewedProfile || isOwner) {
+    profileSocialActions.classList.add("hidden");
+    return;
+  }
+
+  profileSocialActions.classList.remove("hidden");
+
+  if (!currentUser) {
+    followToggleBtn.className = "btn-primary social-action-btn";
+    followToggleBtn.textContent = "+ Follow";
+    compareProfileBtn.classList.add("hidden");
+    return;
+  }
+
+  const rel = getRelationTo(viewedProfile.id);
+  if (rel === "friend") {
+    followToggleBtn.className = "btn-secondary btn-friends social-action-btn";
+    followToggleBtn.textContent = "🤝 Friends";
+    followToggleBtn.title = "Mutual follow · click to unfollow";
+  } else if (rel === "following") {
+    followToggleBtn.className = "btn-secondary social-action-btn";
+    followToggleBtn.textContent = "✓ Following";
+    followToggleBtn.title = "Click to unfollow";
+  } else if (rel === "follows_me") {
+    followToggleBtn.className = "btn-primary social-action-btn";
+    followToggleBtn.textContent = "+ Follow Back";
+    followToggleBtn.title = "Follow back to become friends";
+  } else {
+    followToggleBtn.className = "btn-primary social-action-btn";
+    followToggleBtn.textContent = "+ Follow";
+    followToggleBtn.title = "Follow this user";
+  }
+
+  compareProfileBtn.classList.remove("hidden");
+}
+
 function updateTopBar() {
   const hasViewed = Boolean(viewedProfile);
   shareProfileBtn.classList.toggle("hidden", !hasViewed);
@@ -651,7 +867,11 @@ function updateTopBar() {
   settingsEditProfileBtn.classList.toggle("hidden", !isOwner);
   colorSaveStatus.classList.toggle("hidden", !isOwner);
 
-  if (currentUser && currentUserProfile) {
+  const isSignedIn = Boolean(currentUser && currentUserProfile);
+  peopleFriendsTab.classList.toggle("hidden", !isSignedIn);
+  peopleFollowingTab.classList.toggle("hidden", !isSignedIn);
+
+  if (isSignedIn) {
     openAuthBtn.classList.add("hidden");
     logoutBtn.classList.remove("hidden");
     logoutBtn.textContent = `🚪 Sign Out (@${currentUserProfile.username})`;
@@ -839,7 +1059,10 @@ function renderProfile() {
   applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
 
   document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Profile`;
-  avatarBtn.textContent = viewedProfile.avatar || "🎬";
+  const hasPhoto = isSafeAvatarUrl(viewedProfile.avatarUrl);
+  avatarBtn.classList.toggle("has-photo", hasPhoto);
+  avatarBtn.innerHTML = renderAvatarHtml(viewedProfile);
+
   profileName.textContent = viewedProfile.name || viewedProfile.username;
   profileHandle.textContent = `@${viewedProfile.username}`;
   profileBio.textContent =
@@ -852,17 +1075,19 @@ function renderProfile() {
 
   addItemBtn.classList.toggle("hidden", !isOwner);
 
+  renderProfileSocialUI();
   updateTopBar();
   updateMigrationBanner();
 }
 
-function getAllMediaItems() {
+function getAllMediaItems(targetCatalog = catalog) {
+  if (!targetCatalog) return [];
   return [
-    ...catalog.movies,
-    ...catalog.series,
-    ...catalog.games,
-    ...catalog.books,
-    ...catalog.music,
+    ...(targetCatalog.movies || []),
+    ...(targetCatalog.series || []),
+    ...(targetCatalog.games || []),
+    ...(targetCatalog.books || []),
+    ...(targetCatalog.music || []),
   ];
 }
 
@@ -1132,6 +1357,147 @@ function renderActiveView() {
   renderCatalog();
 }
 
+// --- User List Renderer (shared by People & Connections modals) ---
+function renderUserListInto(containerEl, profiles, emptyText) {
+  if (!profiles.length) {
+    containerEl.innerHTML = `<div class="list-empty-msg">${escapeHtml(emptyText)}</div>`;
+    return;
+  }
+
+  containerEl.innerHTML = profiles
+    .map((p) => {
+      const rel = getRelationTo(p.id);
+      let badgeHtml = "";
+      if (rel === "self") badgeHtml = `<span class="relation-tag">You</span>`;
+      else if (rel === "friend") badgeHtml = `<span class="relation-tag is-friend">🤝 Friend</span>`;
+      else if (rel === "follows_me") badgeHtml = `<span class="relation-tag">Follows you</span>`;
+
+      let actionHtml = "";
+      if (currentUser && rel !== "self") {
+        if (rel === "friend") {
+          actionHtml = `<button type="button" class="btn-secondary btn-friends user-row-follow-btn" data-follow-user="${escapeHtml(p.id)}">🤝 Friends</button>`;
+        } else if (rel === "following") {
+          actionHtml = `<button type="button" class="btn-secondary user-row-follow-btn" data-follow-user="${escapeHtml(p.id)}">✓ Following</button>`;
+        } else if (rel === "follows_me") {
+          actionHtml = `<button type="button" class="btn-primary user-row-follow-btn" data-follow-user="${escapeHtml(p.id)}">+ Follow Back</button>`;
+        } else {
+          actionHtml = `<button type="button" class="btn-primary user-row-follow-btn" data-follow-user="${escapeHtml(p.id)}">+ Follow</button>`;
+        }
+      }
+
+      return `
+        <div class="user-row">
+          <button type="button" class="user-row-main" data-visit-username="${escapeHtml(p.username)}">
+            <div class="user-row-avatar" style="--user-accent: ${escapeHtml(p.accentColor || DEFAULT_ACCENT_COLOR)}">
+              ${renderAvatarHtml(p)}
+            </div>
+            <div class="user-row-info">
+              <div class="user-row-top">
+                <span class="user-row-name">${escapeHtml(p.name)}</span>
+                <span class="user-row-handle">@${escapeHtml(p.username)}</span>
+                ${badgeHtml}
+              </div>
+              ${p.bio ? `<div class="user-row-bio">${escapeHtml(p.bio)}</div>` : ""}
+            </div>
+          </button>
+          ${actionHtml}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadPeopleList() {
+  peopleList.innerHTML = `<div class="list-empty-msg">Loading users...</div>`;
+  const query = peopleSearchInput.value.trim().toLowerCase();
+
+  try {
+    let profiles = [];
+    if (peopleTab === "friends" && currentUser) {
+      const friendIds = [...myFollowingSet].filter((id) => myFollowerSet.has(id));
+      profiles = await dbGetProfilesByIds(friendIds);
+    } else if (peopleTab === "following" && currentUser) {
+      profiles = await dbGetProfilesByIds([...myFollowingSet]);
+    } else {
+      profiles = await dbSearchProfiles(query, 50);
+    }
+
+    if (query && peopleTab !== "all") {
+      profiles = profiles.filter(
+        (p) =>
+          p.username.toLowerCase().includes(query) ||
+          (p.name || "").toLowerCase().includes(query)
+      );
+    }
+
+    profiles.sort((a, b) => a.username.localeCompare(b.username));
+    const emptyMsg =
+      peopleTab === "friends"
+        ? "No mutual friends yet. Follow someone who follows you back!"
+        : peopleTab === "following"
+        ? "You're not following anyone yet."
+        : "No matching users found.";
+
+    renderUserListInto(peopleList, profiles, emptyMsg);
+  } catch {
+    peopleList.innerHTML = `<div class="list-empty-msg">Failed to load users.</div>`;
+  }
+}
+
+function openPeopleModal(tab = "all") {
+  peopleTab = currentUser ? tab : "all";
+  peopleSearchInput.value = "";
+  peopleTabs.querySelectorAll("[data-people-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.peopleTab === peopleTab);
+  });
+  openModal(peopleModal);
+  loadPeopleList();
+  setTimeout(() => peopleSearchInput.focus(), 50);
+}
+
+async function loadConnectionsList() {
+  if (!viewedProfile) return;
+  connectionsList.innerHTML = `<div class="list-empty-msg">Loading...</div>`;
+
+  connFriendsTab.textContent = `🤝 Friends (${viewedFollowGraph.friendIds.length})`;
+  connFollowersTab.textContent = `👥 Followers (${viewedFollowGraph.followerIds.length})`;
+  connFollowingTab.textContent = `➡️ Following (${viewedFollowGraph.followingIds.length})`;
+
+  connectionsTabs.querySelectorAll("[data-conn-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.connTab === connectionsTab);
+  });
+
+  try {
+    let ids = [];
+    let emptyText = "";
+    if (connectionsTab === "friends") {
+      ids = viewedFollowGraph.friendIds;
+      emptyText = "No mutual friends yet.";
+    } else if (connectionsTab === "followers") {
+      ids = viewedFollowGraph.followerIds;
+      emptyText = "No followers yet.";
+    } else {
+      ids = viewedFollowGraph.followingIds;
+      emptyText = "Not following anyone yet.";
+    }
+
+    const profiles = await dbGetProfilesByIds(ids);
+    profiles.sort((a, b) => a.username.localeCompare(b.username));
+    renderUserListInto(connectionsList, profiles, emptyText);
+  } catch {
+    connectionsList.innerHTML = `<div class="list-empty-msg">Failed to load list.</div>`;
+  }
+}
+
+function openConnectionsModal(tab = "friends") {
+  if (!viewedProfile) return;
+  connectionsTab = tab;
+  connectionsModalTitle.textContent = `@${viewedProfile.username} · Connections`;
+  openModal(connectionsModal);
+  loadConnectionsList();
+}
+
+// --- Detailed Statistics & Taste Comparison ---
 function renderCategoryStats(categoryKey) {
   const cfg = CATEGORY_CONFIG[categoryKey];
   const list = catalog[categoryKey] || [];
@@ -1327,22 +1693,305 @@ function renderGlobalStats() {
   `;
 }
 
+function computeCosineSimilarity(mapA, mapB) {
+  const keys = new Set([...Object.keys(mapA), ...Object.keys(mapB)]);
+  let dot = 0;
+  let magA = 0;
+  let magB = 0;
+  keys.forEach((k) => {
+    const a = mapA[k] || 0;
+    const b = mapB[k] || 0;
+    dot += a * b;
+    magA += a * a;
+    magB += b * b;
+  });
+  if (!magA || !magB) return 0;
+  return Math.round((dot / (Math.sqrt(magA) * Math.sqrt(magB))) * 100);
+}
+
+function renderDualBarSection(title, rows, myColor, theirColor) {
+  if (!rows.length) return "";
+  const maxVal = Math.max(1, ...rows.flatMap((r) => [r.mine, r.theirs]));
+  return `
+    <div class="stats-section-title">${escapeHtml(title)}</div>
+    ${rows
+      .map((r) => {
+        const myPct = Math.round((r.mine / maxVal) * 100);
+        const theirPct = Math.round((r.theirs / maxVal) * 100);
+        return `
+          <div class="dual-bar-row">
+            <span class="dual-bar-label" title="${escapeHtml(r.label)}">${escapeHtml(r.label)}</span>
+            <div class="dual-bar-tracks">
+              <div class="dual-track"><div class="dual-fill" style="width: ${myPct}%; background: ${myColor};"></div></div>
+              <div class="dual-track"><div class="dual-fill" style="width: ${theirPct}%; background: ${theirColor};"></div></div>
+            </div>
+            <span class="dual-bar-counts">${r.mine} / ${r.theirs}</span>
+          </div>
+        `;
+      })
+      .join("")}
+  `;
+}
+
+async function renderCompareStats() {
+  if (!currentUser || !currentUserProfile || !viewedProfile || isOwner) return;
+
+  statsModalTitle.textContent = `Compare: You vs @${viewedProfile.username}`;
+  statsBody.innerHTML = `<div class="list-empty-msg">Calculating taste comparison...</div>`;
+
+  try {
+    const mine = await ensureMyCatalogLoaded();
+    const theirs = catalog;
+
+    const myAll = getAllMediaItems(mine);
+    const theirAll = getAllMediaItems(theirs);
+
+    if (!myAll.length && !theirAll.length) {
+      statsBody.innerHTML = `<div class="list-empty-msg">Both catalogs are empty. Add some titles first!</div>`;
+      return;
+    }
+
+    // Find shared titles across all categories
+    const sharedItems = [];
+    Object.keys(CATEGORY_CONFIG).forEach((cat) => {
+      const theirMap = new Map();
+      (theirs[cat] || []).forEach((item) => {
+        theirMap.set(getMediaMatchKey(cat, item), item);
+      });
+      (mine[cat] || []).forEach((myItem) => {
+        const key = getMediaMatchKey(cat, myItem);
+        const theirItem = theirMap.get(key);
+        if (theirItem) {
+          sharedItems.push({ category: cat, mine: myItem, theirs: theirItem });
+        }
+      });
+    });
+
+    const sharedRated = sharedItems.filter(
+      (s) => Number(s.mine.rating) > 0 && Number(s.theirs.rating) > 0
+    );
+
+    // Count genres (non-music) & music genres / artists
+    const myGenres = {};
+    const theirGenres = {};
+    const myMusicGenres = {};
+    const theirMusicGenres = {};
+    const myArtists = {};
+    const theirArtists = {};
+    const myAllGenres = {};
+    const theirAllGenres = {};
+
+    ["movies", "series", "games", "books"].forEach((cat) => {
+      (mine[cat] || []).forEach((item) => {
+        splitGenres(item.genre).forEach((g) => {
+          myGenres[g] = (myGenres[g] || 0) + 1;
+          myAllGenres[g] = (myAllGenres[g] || 0) + 1;
+        });
+      });
+      (theirs[cat] || []).forEach((item) => {
+        splitGenres(item.genre).forEach((g) => {
+          theirGenres[g] = (theirGenres[g] || 0) + 1;
+          theirAllGenres[g] = (theirAllGenres[g] || 0) + 1;
+        });
+      });
+    });
+
+    (mine.music || []).forEach((item) => {
+      splitGenres(item.genre).forEach((g) => {
+        myMusicGenres[g] = (myMusicGenres[g] || 0) + 1;
+        myAllGenres[g] = (myAllGenres[g] || 0) + 1;
+      });
+      if (item.artist) {
+        myArtists[item.artist] = (myArtists[item.artist] || 0) + 1;
+      }
+    });
+
+    (theirs.music || []).forEach((item) => {
+      splitGenres(item.genre).forEach((g) => {
+        theirMusicGenres[g] = (theirMusicGenres[g] || 0) + 1;
+        theirAllGenres[g] = (theirAllGenres[g] || 0) + 1;
+      });
+      if (item.artist) {
+        theirArtists[item.artist] = (theirArtists[item.artist] || 0) + 1;
+      }
+    });
+
+    // Calculate Taste Match %
+    const genreSimilarity = computeCosineSimilarity(myAllGenres, theirAllGenres);
+    let ratingSimilarity = null;
+    if (sharedRated.length) {
+      const avgDiff =
+        sharedRated.reduce(
+          (sum, s) => sum + Math.abs(Number(s.mine.rating) - Number(s.theirs.rating)),
+          0
+        ) / sharedRated.length;
+      ratingSimilarity = Math.max(0, Math.min(100, Math.round(100 - (avgDiff / 9) * 100)));
+    }
+
+    let matchScore = null;
+    let matchHint = "Add more rated titles to calculate taste match";
+    if (ratingSimilarity !== null && sharedRated.length >= 3) {
+      matchScore = ratingSimilarity;
+      matchHint = `Based on ${sharedRated.length} shared rated titles`;
+    } else if (ratingSimilarity !== null) {
+      matchScore =
+        genreSimilarity > 0
+          ? Math.round(ratingSimilarity * 0.7 + genreSimilarity * 0.3)
+          : ratingSimilarity;
+      matchHint = `Based on ${sharedRated.length} shared rating${sharedRated.length > 1 ? "s" : ""} & genre overlap`;
+    } else if (genreSimilarity > 0) {
+      matchScore = genreSimilarity;
+      matchHint = "Based on genre overlap across catalogs";
+    }
+
+    // Distinct colors for dual bars (fallback if both picked the exact same accent color)
+    const theirColor = viewedProfile.accentColor || DEFAULT_ACCENT_COLOR;
+    let myColor = currentUserProfile.accentColor || "#38bdf8";
+    if (myColor.toLowerCase() === theirColor.toLowerCase()) {
+      myColor = theirColor.toLowerCase() === "#38bdf8" ? "#f59e0b" : "#38bdf8";
+    }
+
+    const myRated = myAll.filter((i) => Number(i.rating) > 0);
+    const theirRated = theirAll.filter((i) => Number(i.rating) > 0);
+    const myAvg = myRated.length
+      ? (myRated.reduce((s, i) => s + Number(i.rating), 0) / myRated.length).toFixed(1)
+      : "—";
+    const theirAvg = theirRated.length
+      ? (theirRated.reduce((s, i) => s + Number(i.rating), 0) / theirRated.length).toFixed(1)
+      : "—";
+
+    const categoryRows = Object.entries(CATEGORY_CONFIG).map(([key, cfg]) => ({
+      label: `${cfg.icon} ${cfg.name}`,
+      mine: (mine[key] || []).length,
+      theirs: (theirs[key] || []).length,
+    }));
+
+    const buildTopRows = (mapA, mapB, limit = 6) => {
+      const keys = [...new Set([...Object.keys(mapA), ...Object.keys(mapB)])];
+      return keys
+        .map((k) => ({ label: k, mine: mapA[k] || 0, theirs: mapB[k] || 0 }))
+        .sort((a, b) => b.mine + b.theirs - (a.mine + a.theirs))
+        .slice(0, limit);
+    };
+
+    const topGenreRows = buildTopRows(myGenres, theirGenres, 6);
+    const topMusicGenreRows = buildTopRows(myMusicGenres, theirMusicGenres, 5);
+    const topArtistRows = buildTopRows(myArtists, theirArtists, 5);
+
+    statsBody.innerHTML = `
+      <div class="compare-hero">
+        <div class="compare-hero-top">
+          <span class="compare-score">${matchScore !== null ? `${matchScore}% Taste Match` : "No Match Yet"}</span>
+          <span class="compare-subtitle">${escapeHtml(matchHint)}</span>
+        </div>
+        <div class="compare-meter-track">
+          <div class="compare-meter-fill" style="width: ${matchScore ?? 0}%"></div>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stats-box"><strong>${sharedItems.length}</strong><span>Common titles</span></div>
+        <div class="stats-box"><strong>${myAvg}</strong><span>Your avg rating</span></div>
+        <div class="stats-box"><strong>${theirAvg}</strong><span>@${escapeHtml(viewedProfile.username)} avg</span></div>
+      </div>
+
+      <div class="compare-legend">
+        <span class="compare-legend-item">
+          <span class="legend-swatch" style="background: ${myColor}"></span>
+          You (@${escapeHtml(currentUserProfile.username)})
+        </span>
+        <span class="compare-legend-item">
+          <span class="legend-swatch" style="background: ${theirColor}"></span>
+          @${escapeHtml(viewedProfile.username)}
+        </span>
+      </div>
+
+      ${renderDualBarSection("By Section (You / Them)", categoryRows, myColor, theirColor)}
+      ${renderDualBarSection("Top Genres · Movies, Shows, Games & Books", topGenreRows, myColor, theirColor)}
+      ${renderDualBarSection("🎵 Music Genres", topMusicGenreRows, myColor, theirColor)}
+      ${renderDualBarSection("🎤 Top Music Artists", topArtistRows, myColor, theirColor)}
+
+      ${
+        sharedItems.length
+          ? `
+        <div class="stats-section-title">Shared Titles (${sharedItems.length})</div>
+        <div class="shared-list">
+          ${sharedItems
+            .slice(0, 12)
+            .map((s) => {
+              const cfg = CATEGORY_CONFIG[s.category];
+              return `
+                <div class="shared-row">
+                  <div class="shared-row-info">
+                    <div class="shared-row-title">${cfg.icon} ${escapeHtml(s.theirs.title)}</div>
+                    <div class="shared-row-sub">${escapeHtml(s.theirs.artist || cfg.name)}</div>
+                  </div>
+                  <div class="shared-scores">
+                    <span class="shared-score-chip" style="border-color: ${myColor}; color: ${myColor};">${formatRating(s.mine.rating)}</span>
+                    <span class="shared-score-vs">vs</span>
+                    <span class="shared-score-chip" style="border-color: ${theirColor}; color: ${theirColor};">${formatRating(s.theirs.rating)}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      `
+          : ""
+      }
+    `;
+  } catch {
+    statsBody.innerHTML = `<div class="list-empty-msg">Could not load comparison right now.</div>`;
+  }
+}
+
 function renderDetailedStats() {
   const cfg = CATEGORY_CONFIG[activeTab];
   statsCurrentTabBtn.textContent = `${cfg.icon} ${cfg.name}`;
+
+  const canCompare = Boolean(currentUser && viewedProfile && !isOwner);
+  statsCompareTabBtn.classList.toggle("hidden", !canCompare);
+  if (!canCompare && statsViewMode === "compare") {
+    statsViewMode = "current";
+  }
 
   statsTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.statsMode === statsViewMode);
   });
 
-  if (statsViewMode === "all") {
+  if (statsViewMode === "compare") {
+    renderCompareStats();
+  } else if (statsViewMode === "all") {
     renderGlobalStats();
   } else {
     renderCategoryStats(activeTab);
   }
 }
 
-// --- Detail view modal ---
+// --- Detail view modal (with "+ Add to my Watchlist" for visitors) ---
+async function updateStealButtonState(item) {
+  if (!currentUser || isOwner || !item) {
+    viewItemStealBtn.classList.add("hidden");
+    return;
+  }
+
+  const planLabel = CATEGORY_CONFIG[activeTab].statuses.plan;
+  viewItemStealBtn.classList.remove("hidden");
+
+  await ensureMyCatalogLoaded();
+  if (activeViewItem?.id !== item.id) return;
+
+  if (hasItemInMyCatalog(activeTab, item)) {
+    viewItemStealBtn.disabled = true;
+    viewItemStealBtn.className = "btn-secondary";
+    viewItemStealBtn.textContent = "✓ In your catalog";
+  } else {
+    viewItemStealBtn.disabled = false;
+    viewItemStealBtn.className = "btn-primary";
+    viewItemStealBtn.textContent = `+ Add to my ${planLabel}`;
+  }
+}
+
 function openItemViewModal(item) {
   activeViewItem = item;
   const cfg = CATEGORY_CONFIG[activeTab];
@@ -1363,7 +2012,12 @@ function openItemViewModal(item) {
   viewItemMeta.textContent = formatItemMeta(item, isMusic);
 
   viewItemRating.className = `rating-badge ${getRatingClass(item.rating)}`;
-  viewItemRating.textContent = Number(item.rating) > 0 ? `Your rating: ${item.rating}/10` : "Unrated";
+  viewItemRating.textContent =
+    Number(item.rating) > 0
+      ? isOwner
+        ? `Your rating: ${item.rating}/10`
+        : `Rating: ${item.rating}/10`
+      : "Unrated";
 
   const extLine = formatExtRatingLine(item.extRating, item.extVotes, item.extSource);
   if (extLine) {
@@ -1394,6 +2048,7 @@ function openItemViewModal(item) {
   }
 
   viewItemEditBtn.classList.toggle("hidden", !isOwner);
+  updateStealButtonState(item);
 
   if (isSafeUrl(item.poster)) {
     viewItemPoster.innerHTML = `<img src="${escapeHtml(item.poster)}" alt="${escapeHtml(item.title)}" />`;
@@ -1464,11 +2119,23 @@ function openItemModal(item = null) {
   }
 }
 
+function updateProfileModalAvatarPreview() {
+  if (isSafeAvatarUrl(profileModalAvatarUrl)) {
+    avatarUploadPreview.innerHTML = `<img class="avatar-img" src="${escapeHtml(profileModalAvatarUrl)}" alt="Avatar preview" />`;
+    removeAvatarBtn.classList.remove("hidden");
+  } else {
+    avatarUploadPreview.textContent = inputAvatar.value.trim() || "🎬";
+    removeAvatarBtn.classList.add("hidden");
+  }
+}
+
 function openProfileModal() {
   if (!isOwner || !viewedProfile) return;
+  profileModalAvatarUrl = viewedProfile.avatarUrl || "";
   inputAvatar.value = viewedProfile.avatar;
   inputName.value = viewedProfile.name;
   inputBio.value = viewedProfile.bio;
+  updateProfileModalAvatarPreview();
   openModal(profileModal);
 }
 
@@ -1548,10 +2215,22 @@ async function loadProfileView(targetUsername = "") {
       }
     }
 
-    const userData = await dbLoadUserData(loadedProfile.id);
+    const [userData, followGraph] = await Promise.all([
+      dbLoadUserData(loadedProfile.id),
+      dbGetFollowGraph(loadedProfile.id).catch(() => ({
+        followerIds: [],
+        followingIds: [],
+        friendIds: [],
+      })),
+    ]);
+
     viewedProfile = loadedProfile;
+    viewedFollowGraph = followGraph;
     isOwner = Boolean(currentUser && currentUser.id === loadedProfile.id);
     catalog = userData.catalog;
+    if (isOwner) {
+      myCatalog = catalog;
+    }
 
     showProfileScreen();
     renderProfile();
@@ -1580,6 +2259,7 @@ async function initApp() {
     currentUser = await authGetCurrentUser();
     if (currentUser) {
       currentUserProfile = await dbGetProfileById(currentUser.id);
+      await refreshMySocialGraph();
     }
   } catch {
     currentUser = null;
@@ -1595,7 +2275,7 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 6,
+    version: 7,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
@@ -1630,6 +2310,7 @@ async function importBackupFile(file) {
     importDataBtn.textContent = "Importing...";
     await dbReplaceAllUserData(currentUser.id, parsed);
     currentUserProfile = await dbGetProfileById(currentUser.id);
+    myCatalog = null;
     await loadProfileView(currentUserProfile.username);
 
     closeModal(profileModal);
@@ -1641,6 +2322,173 @@ async function importBackupFile(file) {
     importDataBtn.textContent = "⬆️ Import JSON";
   }
 }
+
+// --- Social Events (People, Connections, Follow, Compare, Steal) ---
+openPeopleBtn.addEventListener("click", () => openPeopleModal("all"));
+
+peopleTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-people-tab]");
+  if (!btn) return;
+  peopleTab = btn.dataset.peopleTab;
+  peopleTabs.querySelectorAll("[data-people-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.peopleTab === peopleTab);
+  });
+  loadPeopleList();
+});
+
+peopleSearchInput.addEventListener("input", () => {
+  clearTimeout(peopleSearchTimer);
+  peopleSearchTimer = setTimeout(loadPeopleList, 250);
+});
+
+friendsCountBtn.addEventListener("click", () => openConnectionsModal("friends"));
+followersCountBtn.addEventListener("click", () => openConnectionsModal("followers"));
+
+connectionsTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-conn-tab]");
+  if (!btn) return;
+  connectionsTab = btn.dataset.connTab;
+  loadConnectionsList();
+});
+
+async function handleUserListClick(e, sourceModal) {
+  const followBtn = e.target.closest("[data-follow-user]");
+  if (followBtn) {
+    const targetId = followBtn.dataset.followUser;
+    followBtn.disabled = true;
+    try {
+      await toggleFollowForUser(targetId);
+      if (sourceModal === "people") await loadPeopleList();
+      if (sourceModal === "connections") await loadConnectionsList();
+    } catch (err) {
+      alert(err?.message || "Could not update follow status.");
+    } finally {
+      followBtn.disabled = false;
+    }
+    return;
+  }
+
+  const visitBtn = e.target.closest("[data-visit-username]");
+  if (visitBtn) {
+    const username = visitBtn.dataset.visitUsername;
+    closeModal(peopleModal);
+    closeModal(connectionsModal);
+    setUrlUsername(username);
+    await loadProfileView(username);
+  }
+}
+
+peopleList.addEventListener("click", (e) => handleUserListClick(e, "people"));
+connectionsList.addEventListener("click", (e) => handleUserListClick(e, "connections"));
+
+followToggleBtn.addEventListener("click", async () => {
+  if (!viewedProfile) return;
+  if (!currentUser) {
+    openAuthModal("login");
+    return;
+  }
+  followToggleBtn.disabled = true;
+  try {
+    await toggleFollowForUser(viewedProfile.id);
+  } catch (err) {
+    alert(err?.message || "Could not update follow status.");
+  } finally {
+    followToggleBtn.disabled = false;
+  }
+});
+
+compareProfileBtn.addEventListener("click", () => {
+  if (!currentUser || !viewedProfile || isOwner) return;
+  statsViewMode = "compare";
+  openModal(statsModal);
+  renderDetailedStats();
+});
+
+viewItemStealBtn.addEventListener("click", async () => {
+  if (!currentUser || isOwner || !activeViewItem) return;
+
+  viewItemStealBtn.disabled = true;
+  viewItemStealBtn.textContent = "Adding...";
+
+  try {
+    const mine = await ensureMyCatalogLoaded();
+    if (hasItemInMyCatalog(activeTab, activeViewItem)) {
+      viewItemStealBtn.className = "btn-secondary";
+      viewItemStealBtn.textContent = "✓ In your catalog";
+      return;
+    }
+
+    const payload = {
+      title: activeViewItem.title,
+      artist: activeViewItem.artist || "",
+      album: activeViewItem.album || "",
+      year: activeViewItem.year || null,
+      genre: activeViewItem.genre || "",
+      rating: 0,
+      status: "plan",
+      poster: activeViewItem.poster || "",
+      previewUrl: activeViewItem.previewUrl || "",
+      review: "",
+      description: activeViewItem.description || "",
+      extRating: activeViewItem.extRating || "",
+      extVotes: Number(activeViewItem.extVotes) || 0,
+      extSource: activeViewItem.extSource || "",
+    };
+
+    const created = await dbCreateMediaItem(currentUser.id, activeTab, payload);
+    if (mine && mine[activeTab]) {
+      mine[activeTab].unshift(created);
+    }
+
+    const planLabel = CATEGORY_CONFIG[activeTab].statuses.plan;
+    viewItemStealBtn.className = "btn-secondary";
+    viewItemStealBtn.textContent = `✓ Added to ${planLabel}`;
+  } catch (err) {
+    viewItemStealBtn.disabled = false;
+    alert(err?.message || "Failed to add item to your catalog.");
+  }
+});
+
+// --- Avatar Photo Upload events ---
+uploadAvatarBtn.addEventListener("click", () => avatarFileInput.click());
+
+avatarFileInput.addEventListener("change", async () => {
+  const file = avatarFileInput.files?.[0];
+  avatarFileInput.value = "";
+  if (!file) return;
+
+  if (!file.type.startsWith("image/")) {
+    alert("Please choose an image file (JPG, PNG, WebP).");
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    alert("Image is too large (max 8 MB).");
+    return;
+  }
+
+  uploadAvatarBtn.disabled = true;
+  uploadAvatarBtn.textContent = "Processing...";
+  try {
+    profileModalAvatarUrl = await resizeImageToAvatarDataUrl(file, 180);
+    updateProfileModalAvatarPreview();
+  } catch (err) {
+    alert(err?.message || "Could not process this image.");
+  } finally {
+    uploadAvatarBtn.disabled = false;
+    uploadAvatarBtn.textContent = "📷 Upload photo";
+  }
+});
+
+removeAvatarBtn.addEventListener("click", () => {
+  profileModalAvatarUrl = "";
+  updateProfileModalAvatarPreview();
+});
+
+inputAvatar.addEventListener("input", () => {
+  if (!profileModalAvatarUrl) {
+    updateProfileModalAvatarPreview();
+  }
+});
 
 // --- Live search events ---
 mediaLookupInput.addEventListener("input", () => {
@@ -1707,7 +2555,6 @@ mediaLookupResults.addEventListener("click", async (e) => {
   renderModalMediaCard();
 });
 
-// Inline audio preview buttons in modals
 viewItemPlayBtn.addEventListener("click", () => {
   if (activeViewItem) togglePreviewAudio(activeViewItem);
 });
@@ -1790,6 +2637,9 @@ logoutBtn.addEventListener("click", async () => {
     await authSignOut();
     currentUser = null;
     currentUserProfile = null;
+    myCatalog = null;
+    myFollowingSet = new Set();
+    myFollowerSet = new Set();
     isOwner = false;
     if (viewedProfile) {
       renderProfile();
@@ -1872,6 +2722,8 @@ authForm.addEventListener("submit", async (e) => {
 
     currentUser = result.user;
     currentUserProfile = await dbGetProfileById(currentUser.id);
+    myCatalog = null;
+    await refreshMySocialGraph();
     closeModal(authModal);
 
     setUrlUsername(currentUserProfile.username);
@@ -1895,6 +2747,7 @@ migrateLocalBtn.addEventListener("click", async () => {
     await dbReplaceAllUserData(currentUser.id, localData);
     localStorage.setItem(STORAGE_KEYS.migrationDismissed, "1");
     currentUserProfile = await dbGetProfileById(currentUser.id);
+    myCatalog = null;
     await loadProfileView(currentUserProfile.username);
   } catch (err) {
     alert(err?.message || "Failed to migrate data.");
@@ -1928,7 +2781,6 @@ sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
 
 itemsGrid.addEventListener("click", async (e) => {
-  // Play / Pause audio preview right from card cover
   const playBtn = e.target.closest("[data-preview-id]");
   if (playBtn) {
     e.stopPropagation();
@@ -2032,6 +2884,7 @@ itemForm.addEventListener("submit", async (e) => {
       if (!payload.poster) markPosterFailed(created.id, payload.title);
     }
 
+    if (isOwner) myCatalog = catalog;
     updateMigrationBanner();
     renderActiveView();
     closeModal(itemModal);
@@ -2056,6 +2909,7 @@ deleteItemBtn.addEventListener("click", async () => {
       stopPreviewAudio();
     }
     catalog[activeTab] = catalog[activeTab].filter((m) => m.id !== id);
+    if (isOwner) myCatalog = catalog;
     clearPosterFailed(id);
     renderActiveView();
     closeModal(itemModal);
@@ -2071,6 +2925,9 @@ deleteItemBtn.addEventListener("click", async () => {
 document.getElementById("emojiPresets").addEventListener("click", (e) => {
   if (e.target.classList.contains("emoji-chip")) {
     inputAvatar.value = e.target.textContent;
+    if (!profileModalAvatarUrl) {
+      updateProfileModalAvatarPreview();
+    }
   }
 });
 
@@ -2084,6 +2941,7 @@ profileForm.addEventListener("submit", async (e) => {
   try {
     const updated = await dbUpdateProfile(currentUser.id, {
       avatar: inputAvatar.value.trim() || "🎬",
+      avatarUrl: profileModalAvatarUrl,
       name: inputName.value.trim() || viewedProfile.username,
       bio: inputBio.value.trim(),
     });
@@ -2140,7 +2998,15 @@ document.addEventListener("keydown", (e) => {
     }
     settingsPopover.classList.add("hidden");
     closeStatusMenu();
-    [authModal, itemViewModal, itemModal, profileModal, statsModal].forEach(closeModal);
+    [
+      peopleModal,
+      connectionsModal,
+      authModal,
+      itemViewModal,
+      itemModal,
+      profileModal,
+      statsModal,
+    ].forEach(closeModal);
   }
 });
 
