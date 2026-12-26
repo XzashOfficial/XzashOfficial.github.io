@@ -8,7 +8,6 @@ let failedPosters = loadFailedPosters();
 let currentTheme = loadSavedTheme();
 
 let activeTab = "movies";
-let activeStatusFilter = "all";
 let statsViewMode = "current";
 let authMode = "login";
 let activeViewItem = null;
@@ -87,10 +86,10 @@ const emptyFilterState = document.getElementById("emptyFilterState");
 const emptyFilterTitle = document.getElementById("emptyFilterTitle");
 const emptyFilterText = document.getElementById("emptyFilterText");
 const searchInput = document.getElementById("searchInput");
+const statusFilter = document.getElementById("statusFilter");
 const genreFilter = document.getElementById("genreFilter");
 const sortSelect = document.getElementById("sortSelect");
 const addItemBtn = document.getElementById("addItemBtn");
-const statusFilterBar = document.getElementById("statusFilterBar");
 
 // Auth modal
 const authModal = document.getElementById("authModal");
@@ -230,7 +229,6 @@ function splitGenres(genreStr) {
     .filter(Boolean);
 }
 
-// Sets read-only overview clamped to 3 lines & shows "Read more" only if overflowing
 function setupCollapsibleOverview(wrapEl, textEl, toggleBtn, text) {
   const clean = String(text || "").trim();
   if (!clean) {
@@ -493,7 +491,6 @@ posterSlotImg.addEventListener("error", () => {
   posterSlotFallback.classList.remove("hidden");
 });
 
-// Renders the read-only info card inside Add/Edit modal
 function renderModalMediaCard(loadingBadgeText = "") {
   const hasSelection = Boolean(modalDraft.title);
 
@@ -662,31 +659,16 @@ function renderQuickStats() {
   quickDoneLabel.textContent = cfg.doneLabel;
 }
 
-function renderStatusFilters() {
+function renderStatusFilter() {
   const cfg = CATEGORY_CONFIG[activeTab];
-  const pills = [
-    { key: "all", label: "All", dotClass: "" },
-    ...STATUS_ORDER.map((statusKey) => ({
-      key: statusKey,
-      label: cfg.statuses[statusKey],
-      dotClass: `dot-${statusKey}`,
-    })),
-  ];
+  const current = statusFilter.value;
+  statusFilter.innerHTML =
+    '<option value="all">All statuses</option>' +
+    STATUS_ORDER.map(
+      (key) => `<option value="${key}">${escapeHtml(cfg.statuses[key])}</option>`
+    ).join("");
 
-  statusFilterBar.innerHTML = pills
-    .map(
-      (p) => `
-      <button
-        type="button"
-        class="status-filter-pill ${activeStatusFilter === p.key ? "active" : ""}"
-        data-status-filter="${p.key}"
-      >
-        ${p.dotClass ? `<span class="status-dot ${p.dotClass}"></span>` : ""}
-        ${escapeHtml(p.label)}
-      </button>
-    `
-    )
-    .join("");
+  statusFilter.value = STATUS_ORDER.includes(current) ? current : "all";
 }
 
 function renderGenreFilter() {
@@ -706,6 +688,7 @@ function renderCatalog() {
   addItemBtn.textContent = cfg.addBtn;
 
   const query = searchInput.value.trim().toLowerCase();
+  const selectedStatus = statusFilter.value;
   const selectedGenre = genreFilter.value;
   const sortMode = sortSelect.value;
 
@@ -718,7 +701,7 @@ function renderCatalog() {
     const matchesGenre =
       selectedGenre === "all" || splitGenres(item.genre).includes(selectedGenre);
     const itemStatus = STATUS_ORDER.includes(item.status) ? item.status : "none";
-    const matchesStatus = activeStatusFilter === "all" || itemStatus === activeStatusFilter;
+    const matchesStatus = selectedStatus === "all" || itemStatus === selectedStatus;
     return matchesQuery && matchesGenre && matchesStatus;
   });
 
@@ -875,7 +858,7 @@ function renderActiveView() {
   } else {
     musicSection.classList.add("hidden");
     catalogSection.classList.remove("hidden");
-    renderStatusFilters();
+    renderStatusFilter();
     renderGenreFilter();
     renderCatalog();
   }
@@ -1161,6 +1144,7 @@ function openItemModal(item = null) {
   mediaLookupInput.value = "";
   mediaLookupSpinner.classList.add("hidden");
   hideLookupDropdown();
+  mediaLookupWrap.classList.toggle("hidden", Boolean(item));
 
   if (item) {
     itemModalTitle.textContent = cfg.modalEdit;
@@ -1605,22 +1589,15 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     activeTab = btn.dataset.tab;
-    activeStatusFilter = "all";
     searchInput.value = "";
+    statusFilter.value = "all";
     genreFilter.value = "all";
     renderActiveView();
   });
 });
 
-statusFilterBar.addEventListener("click", (e) => {
-  const pill = e.target.closest("[data-status-filter]");
-  if (!pill) return;
-  activeStatusFilter = pill.dataset.statusFilter;
-  renderStatusFilters();
-  renderCatalog();
-});
-
 searchInput.addEventListener("input", renderCatalog);
+statusFilter.addEventListener("change", renderCatalog);
 genreFilter.addEventListener("change", renderCatalog);
 sortSelect.addEventListener("change", renderCatalog);
 addItemBtn.addEventListener("click", () => openItemModal());
@@ -1639,7 +1616,7 @@ itemsGrid.addEventListener("click", async (e) => {
     item.status = nextStatus;
     renderQuickStats();
 
-    if (activeStatusFilter !== "all") {
+    if (statusFilter.value !== "all") {
       renderCatalog();
     } else {
       statusBtn.className = `status-cycle-btn status-${nextStatus} pop`;

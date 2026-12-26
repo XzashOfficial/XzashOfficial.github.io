@@ -137,7 +137,7 @@
       <button class="tab-btn" data-tab="music">🎵 Music</button>
     </nav>
 
-    <!-- Catalog section -->
+<!-- Catalog section -->
     <main id="catalogSection">
       <div class="toolbar">
         <input
@@ -146,6 +146,9 @@
           class="input search-input"
           placeholder="Search by title, genre, or review..."
         />
+        <select id="statusFilter" class="input select-input">
+          <option value="all">All statuses</option>
+        </select>
         <select id="genreFilter" class="input select-input">
           <option value="all">All genres</option>
         </select>
@@ -157,8 +160,6 @@
         </select>
         <button class="btn-primary hidden" id="addItemBtn">+ Add</button>
       </div>
-
-      <div class="status-filter-bar" id="statusFilterBar"></div>
 
       <div class="items-grid" id="itemsGrid"></div>
 

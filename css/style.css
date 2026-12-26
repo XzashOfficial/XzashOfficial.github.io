@@ -1786,3 +1786,47 @@ body {
     align-items: center;
   }
 }
+
+/* Fixed-width dropdowns & add button so Search stays identical across all tabs */
+.toolbar {
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.search-input {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.select-input {
+  width: 148px;
+  flex: 0 0 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#addItemBtn {
+  width: 138px;
+  flex: 0 0 138px;
+  padding-left: 12px;
+  padding-right: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .search-input {
+    flex: 1 1 100%;
+  }
+
+  .select-input {
+    width: auto;
+    flex: 1 1 130px;
+  }
+
+  #addItemBtn {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+}
