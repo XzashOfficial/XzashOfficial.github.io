@@ -6,9 +6,14 @@ const DEFAULT_FEATURED_USERNAME = "xzashofficial";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const PROFILE_COLUMNS =
-  "id, username, display_name, avatar, avatar_url, bio, accent_color, neon_enabled";
+  "id, username, display_name, avatar, avatar_url, bio, accent_color, neon_enabled, discord_id";
 const MEDIA_COLUMNS =
   "id, category, title, year, genre, rating, status, poster, review, description, ext_rating, ext_votes, ext_source, artist, album, preview_url";
+
+function cleanDiscordId(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 17 && digits.length <= 20 ? digits : "";
+}
 
 function mapProfileRow(row) {
   if (!row) return null;
@@ -23,6 +28,7 @@ function mapProfileRow(row) {
       ? row.accent_color
       : DEFAULT_ACCENT_COLOR,
     neonEnabled: row.neon_enabled !== false,
+    discordId: cleanDiscordId(row.discord_id),
   };
 }
 
@@ -87,7 +93,11 @@ async function dbGetProfilesByIds(userIds) {
 
 async function dbSearchProfiles(query = "", limit = 40) {
   const clean = String(query || "").trim();
-  let req = sb.from("profiles").select(PROFILE_COLUMNS).order("username", { ascending: true }).limit(limit);
+  let req = sb
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .order("username", { ascending: true })
+    .limit(limit);
 
   if (clean) {
     const safe = clean.replace(/[,%()]/g, "");
@@ -109,6 +119,9 @@ async function dbUpdateProfile(userId, updates) {
   };
   if ("avatarUrl" in updates) {
     payload.avatar_url = updates.avatarUrl || "";
+  }
+  if ("discordId" in updates) {
+    payload.discord_id = cleanDiscordId(updates.discordId);
   }
   if (typeof updates.accentColor === "string" && /^#[0-9a-f]{6}$/i.test(updates.accentColor)) {
     payload.accent_color = updates.accentColor.toLowerCase();
@@ -265,6 +278,7 @@ async function dbReplaceAllUserData(userId, payload) {
       avatar: String(payload.profile.avatar || DEFAULT_PROFILE.avatar).slice(0, 4),
       avatarUrl: String(payload.profile.avatarUrl || payload.profile.avatar_url || ""),
       bio: String(payload.profile.bio || "").slice(0, 140),
+      discordId: String(payload.profile.discordId || payload.profile.discord_id || ""),
       accentColor: payload.profile.accentColor,
       neonEnabled: payload.profile.neonEnabled,
     });

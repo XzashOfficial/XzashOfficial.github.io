@@ -4,7 +4,7 @@ let viewedProfile = null;
 let isOwner = false;
 
 let catalog = createEmptyCatalog();
-let myCatalog = null; // Cached catalog of the logged-in user (for Steal & Taste Comparison)
+let myCatalog = null;
 let failedPosters = loadFailedPosters();
 let currentTheme = loadSavedTheme();
 
@@ -37,6 +37,16 @@ previewAudio.preload = "none";
 let currentVolume = loadSavedVolume();
 let lastNonZeroVolume = currentVolume > 0 ? currentVolume : 0.7;
 let playingTrack = null;
+
+// Live Discord / Lanyard state
+let lanyardWs = null;
+let lanyardHeartbeatTimer = null;
+let lanyardReconnectTimer = null;
+let lanyardTickerTimer = null;
+let lanyardSessionSeq = 0;
+let viewedPresence = null;
+const lanyardPresenceCache = new Map(); // discordId -> { data, ts }
+const spotifyLookupCache = new Map(); // trackKey -> matched iTunes/Deezer track or null
 
 function createEmptyDraft() {
   return {
@@ -86,8 +96,11 @@ const migrationSubtext = document.getElementById("migrationSubtext");
 const migrateLocalBtn = document.getElementById("migrateLocalBtn");
 const dismissMigrationBtn = document.getElementById("dismissMigrationBtn");
 
-// Profile & social elements
+// Profile, presence & social elements
 const avatarBtn = document.getElementById("avatarBtn");
+const profilePresenceDot = document.getElementById("profilePresenceDot");
+const profilePresenceLabel = document.getElementById("profilePresenceLabel");
+const liveActivityBar = document.getElementById("liveActivityBar");
 const profileName = document.getElementById("profileName");
 const profileHandle = document.getElementById("profileHandle");
 const profileBio = document.getElementById("profileBio");
@@ -226,6 +239,7 @@ const avatarFileInput = document.getElementById("avatarFileInput");
 const inputAvatar = document.getElementById("inputAvatar");
 const inputName = document.getElementById("inputName");
 const inputBio = document.getElementById("inputBio");
+const inputDiscordId = document.getElementById("inputDiscordId");
 const saveProfileBtn = document.getElementById("saveProfileBtn");
 const exportDataBtn = document.getElementById("exportDataBtn");
 const importDataBtn = document.getElementById("importDataBtn");
@@ -308,6 +322,17 @@ function formatAudioTime(seconds) {
   return `${m}:${rem}`;
 }
 
+function formatElapsedMs(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")} elapsed`;
+  }
+  return `${m}:${String(s).padStart(2, "0")} elapsed`;
+}
+
 function formatExtRatingLine(extRating, extVotes, extSource) {
   if (!extRating) return "";
   const votesLabel = extVotes ? ` · ${formatVotes(extVotes)} votes` : "";
@@ -334,7 +359,11 @@ function getMediaMatchKey(category, item) {
     .toLowerCase()
     .replace(/\s+/g, " ");
   if (category === "music" && item?.artist) {
-    const cleanArtist = String(item.artist).trim().toLowerCase().replace(/\s+/g, " ");
+    const cleanArtist = String(item.artist)
+      .split(";")[0]
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
     return `${category}::${cleanTitle}::${cleanArtist}`;
   }
   return `${category}::${cleanTitle}`;
@@ -346,7 +375,6 @@ function hasItemInMyCatalog(category, item) {
   return myCatalog[category].some((entry) => getMediaMatchKey(category, entry) === targetKey);
 }
 
-// Center-crops & compresses an uploaded image file to a crisp 180x180 square data URL
 function resizeImageToAvatarDataUrl(file, size = 180) {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
@@ -382,6 +410,439 @@ function resizeImageToAvatarDataUrl(file, size = 180) {
   });
 }
 
+// --- Discord / Lanyard Real-Time Presence & Activity ---
+const DISCORD_STATUS_LABELS = {
+  online: "Online",
+  idle: "Idle",
+  dnd: "Do Not Disturb",
+  offline: "Offline",
+};
+
+function getActivityKindMeta(activity) {
+  switch (activity?.type) {
+    case 1:
+      return { icon: "📡", verb: "Streaming" };
+    case 2:
+      return { icon: "🎧", verb: "Listening to" };
+    case 3:
+      return { icon: "🍿", verb: "Watching" };
+    case 5:
+      return { icon: "🏆", verb: "Competing in" };
+    case 0:
+    default:
+      return { icon: "🎮", verb: "Playing" };
+  }
+}
+
+function resolveDiscordActivityImage(activity) {
+  const raw = activity?.assets?.large_image || activity?.assets?.small_image || "";
+  if (!raw) return "";
+  if (raw.startsWith("mp:external/")) {
+    return `https://media.discordapp.net/${raw.slice(3)}`;
+  }
+  if (raw.startsWith("spotify:")) {
+    return `https://i.scdn.co/image/${raw.slice(8)}`;
+  }
+  if (isSafeUrl(raw)) {
+    return raw;
+  }
+  if (activity.application_id) {
+    return `https://cdn.discordapp.com/app-assets/${activity.application_id}/${raw}.png`;
+  }
+  return "";
+}
+
+function formatSpotifyArtist(rawArtist) {
+  return String(rawArtist || "")
+    .split(";")
+    .map((a) => a.trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+async function resolveSpotifyTrackOnline(spotify) {
+  if (!spotify?.song) return null;
+  const primaryArtist = String(spotify.artist || "").split(";")[0].trim();
+  const cacheKey = spotify.track_id || `${spotify.song}::${primaryArtist}`.toLowerCase();
+  if (spotifyLookupCache.has(cacheKey)) {
+    return spotifyLookupCache.get(cacheKey);
+  }
+
+  const query = `${spotify.song} ${primaryArtist}`.trim();
+  const results = await searchMediaOnline("music", query);
+  const songLower = spotify.song.toLowerCase();
+  const artistLower = primaryArtist.toLowerCase();
+
+  let best =
+    results.find(
+      (r) =>
+        isSafeUrl(r.previewUrl) &&
+        r.title.toLowerCase().includes(songLower) &&
+        (!artistLower || (r.artist || "").toLowerCase().includes(artistLower))
+    ) ||
+    results.find((r) => isSafeUrl(r.previewUrl)) ||
+    results[0] ||
+    null;
+
+  spotifyLookupCache.set(cacheKey, best);
+  return best;
+}
+
+function getRelevantDiscordActivities(presence) {
+  if (!presence || !Array.isArray(presence.activities)) return [];
+  return presence.activities.filter(
+    (act) => act && act.type !== 4 && act.id !== "spotify:1" && act.name !== "Spotify"
+  );
+}
+
+function updateLiveActivityTimers() {
+  if (!viewedPresence || liveActivityBar.classList.contains("hidden")) return;
+  const now = Date.now();
+
+  liveActivityBar.querySelectorAll("[data-timer-start]").forEach((el) => {
+    const start = Number(el.dataset.timerStart) || 0;
+    const end = Number(el.dataset.timerEnd) || 0;
+    const fillEl = el.querySelector(".activity-progress-fill");
+    const timeEl = el.querySelector(".activity-time");
+
+    if (start && end && end > start) {
+      const total = end - start;
+      const elapsed = Math.max(0, Math.min(total, now - start));
+      const pct = Math.min(100, (elapsed / total) * 100);
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (timeEl) {
+        timeEl.textContent = `${formatAudioTime(elapsed / 1000)} / ${formatAudioTime(total / 1000)}`;
+      }
+    } else if (start && timeEl) {
+      timeEl.textContent = formatElapsedMs(now - start);
+    }
+  });
+}
+
+function renderViewedPresence() {
+  clearInterval(lanyardTickerTimer);
+  lanyardTickerTimer = null;
+
+  if (!viewedProfile?.discordId || !viewedPresence) {
+    profilePresenceDot.classList.add("hidden");
+    profilePresenceLabel.classList.add("hidden");
+    liveActivityBar.classList.add("hidden");
+    liveActivityBar.innerHTML = "";
+    return;
+  }
+
+  const status = ["online", "idle", "dnd", "offline"].includes(viewedPresence.discord_status)
+    ? viewedPresence.discord_status
+    : "offline";
+  const statusText = DISCORD_STATUS_LABELS[status];
+
+  profilePresenceDot.className = `presence-dot presence-${status}`;
+  profilePresenceDot.title = `Discord: ${statusText}`;
+  profilePresenceLabel.className = `presence-label presence-${status}`;
+  profilePresenceLabel.textContent = statusText;
+
+  const cards = [];
+  const spotify = viewedPresence.listening_to_spotify ? viewedPresence.spotify : null;
+
+  if (spotify && spotify.song) {
+    const artistLabel = formatSpotifyArtist(spotify.artist);
+    const spotifyUrl = spotify.track_id
+      ? `https://open.spotify.com/track/${encodeURIComponent(spotify.track_id)}`
+      : "";
+    const start = spotify.timestamps?.start || 0;
+    const end = spotify.timestamps?.end || 0;
+    const alreadyAdded =
+      Boolean(currentUser) &&
+      hasItemInMyCatalog("music", { title: spotify.song, artist: artistLabel });
+
+    cards.push(`
+      <div class="activity-card is-spotify" data-spotify-track="${escapeHtml(spotify.track_id || "")}">
+        <div class="activity-top-row">
+          <span class="activity-kind">
+            <span class="live-pulse-dot"></span>
+            Listening to Spotify
+          </span>
+          ${
+            spotifyUrl
+              ? `<a class="activity-open-link" href="${spotifyUrl}" target="_blank" rel="noopener noreferrer">Open Spotify ↗</a>`
+              : ""
+          }
+        </div>
+        <div class="activity-main">
+          <div class="activity-art">
+            ${
+              isSafeUrl(spotify.album_art_url)
+                ? `<img src="${escapeHtml(spotify.album_art_url)}" alt="${escapeHtml(spotify.song)}" />`
+                : `<span>🎵</span>`
+            }
+          </div>
+          <div class="activity-info">
+            <div class="activity-title" title="${escapeHtml(spotify.song)}">${escapeHtml(spotify.song)}</div>
+            <div class="activity-sub" title="${escapeHtml(artistLabel)}">${escapeHtml(artistLabel)}</div>
+            ${spotify.album ? `<div class="activity-extra" title="${escapeHtml(spotify.album)}">on ${escapeHtml(spotify.album)}</div>` : ""}
+          </div>
+        </div>
+        ${
+          start && end
+            ? `
+          <div class="activity-progress-wrap" data-timer-start="${start}" data-timer-end="${end}">
+            <div class="activity-progress-track"><div class="activity-progress-fill"></div></div>
+            <span class="activity-time">0:00 / 0:00</span>
+          </div>
+        `
+            : ""
+        }
+        <div class="activity-actions">
+          <button type="button" class="activity-btn" id="liveSpotifyPreviewBtn">▶ Play preview</button>
+          <button
+            type="button"
+            class="activity-btn"
+            id="liveSpotifyAddBtn"
+            ${alreadyAdded ? "disabled" : ""}
+          >${alreadyAdded ? "✓ In your Music" : "+ Music"}</button>
+        </div>
+      </div>
+    `);
+  }
+
+  // Games, apps & browser/movies (PreMiD sends type 3 Watching / type 0 Playing / etc.)
+  const otherActivities = getRelevantDiscordActivities(viewedPresence).slice(0, 2);
+  otherActivities.forEach((act) => {
+    const kind = getActivityKindMeta(act);
+    const imgUrl = resolveDiscordActivityImage(act);
+    const start = act.timestamps?.start || 0;
+    const end = act.timestamps?.end || 0;
+    const hasProgress = Boolean(start && end && end > start);
+
+    cards.push(`
+      <div class="activity-card">
+        <div class="activity-top-row">
+          <span class="activity-kind">
+            <span class="live-pulse-dot"></span>
+            ${kind.icon} ${escapeHtml(kind.verb)}
+          </span>
+        </div>
+        <div class="activity-main">
+          <div class="activity-art" data-fallback-icon="${kind.icon}">
+            ${
+              imgUrl
+                ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(act.name)}" />`
+                : `<span>${kind.icon}</span>`
+            }
+          </div>
+          <div class="activity-info">
+            <div class="activity-title" title="${escapeHtml(act.name)}">${escapeHtml(act.name)}</div>
+            ${act.details ? `<div class="activity-sub" title="${escapeHtml(act.details)}">${escapeHtml(act.details)}</div>` : ""}
+            ${act.state ? `<div class="activity-extra" title="${escapeHtml(act.state)}">${escapeHtml(act.state)}</div>` : ""}
+          </div>
+        </div>
+        ${
+          hasProgress
+            ? `
+          <div class="activity-progress-wrap" data-timer-start="${start}" data-timer-end="${end}">
+            <div class="activity-progress-track"><div class="activity-progress-fill"></div></div>
+            <span class="activity-time">0:00 / 0:00</span>
+          </div>
+        `
+            : start
+            ? `
+          <div class="activity-progress-wrap" data-timer-start="${start}">
+            <span class="activity-time">${formatElapsedMs(Date.now() - start)}</span>
+          </div>
+        `
+            : ""
+        }
+      </div>
+    `);
+  });
+
+  if (!cards.length) {
+    liveActivityBar.classList.add("hidden");
+    liveActivityBar.innerHTML = "";
+    return;
+  }
+
+  liveActivityBar.innerHTML = cards.join("");
+  liveActivityBar.classList.remove("hidden");
+
+  liveActivityBar.querySelectorAll(".activity-art img").forEach((img) => {
+    img.addEventListener("error", () => {
+      const box = img.parentElement;
+      if (box) {
+        box.innerHTML = `<span>${box.dataset.fallbackIcon || "🎮"}</span>`;
+      }
+    });
+  });
+
+  updateLiveActivityTimers();
+  syncAudioButtonsUI();
+  lanyardTickerTimer = setInterval(updateLiveActivityTimers, 1000);
+}
+
+function disconnectLanyard() {
+  lanyardSessionSeq++;
+  clearInterval(lanyardHeartbeatTimer);
+  clearTimeout(lanyardReconnectTimer);
+  clearInterval(lanyardTickerTimer);
+  lanyardHeartbeatTimer = null;
+  lanyardReconnectTimer = null;
+  lanyardTickerTimer = null;
+  viewedPresence = null;
+
+  if (lanyardWs) {
+    const oldWs = lanyardWs;
+    lanyardWs = null;
+    oldWs.onclose = null;
+    oldWs.onmessage = null;
+    oldWs.onerror = null;
+    try {
+      oldWs.close();
+    } catch {}
+  }
+
+  renderViewedPresence();
+}
+
+function connectLanyardForProfile(discordId) {
+  disconnectLanyard();
+  const cleanId = cleanDiscordId(discordId);
+  if (!cleanId) return;
+
+  const sessionId = ++lanyardSessionSeq;
+
+  const openSocket = () => {
+    if (sessionId !== lanyardSessionSeq) return;
+    let ws;
+    try {
+      ws = new WebSocket("wss://api.lanyard.rest/socket");
+    } catch {
+      return;
+    }
+    lanyardWs = ws;
+
+    ws.onmessage = (event) => {
+      if (sessionId !== lanyardSessionSeq) return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      if (msg.op === 1 && msg.d?.heartbeat_interval) {
+        clearInterval(lanyardHeartbeatTimer);
+        lanyardHeartbeatTimer = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ op: 3 }));
+          }
+        }, msg.d.heartbeat_interval);
+
+        ws.send(
+          JSON.stringify({
+            op: 2,
+            d: { subscribe_to_id: cleanId },
+          })
+        );
+      } else if (msg.op === 0 && (msg.t === "INIT_STATE" || msg.t === "PRESENCE_UPDATE")) {
+        viewedPresence = msg.d || null;
+        if (viewedPresence) {
+          lanyardPresenceCache.set(cleanId, { data: viewedPresence, ts: Date.now() });
+        }
+        renderViewedPresence();
+      }
+    };
+
+    ws.onclose = () => {
+      clearInterval(lanyardHeartbeatTimer);
+      lanyardHeartbeatTimer = null;
+      if (sessionId !== lanyardSessionSeq) return;
+      lanyardReconnectTimer = setTimeout(openSocket, 5000);
+    };
+
+    ws.onerror = () => {
+      try {
+        ws.close();
+      } catch {}
+    };
+  };
+
+  openSocket();
+}
+
+async function fetchLanyardPresenceCached(discordId) {
+  const cleanId = cleanDiscordId(discordId);
+  if (!cleanId) return null;
+
+  const cached = lanyardPresenceCache.get(cleanId);
+  if (cached && Date.now() - cached.ts < 20000) {
+    return cached.data;
+  }
+
+  try {
+    const res = await fetch(`https://api.lanyard.rest/v1/users/${encodeURIComponent(cleanId)}`);
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json?.success || !json.data) return null;
+    lanyardPresenceCache.set(cleanId, { data: json.data, ts: Date.now() });
+    return json.data;
+  } catch {
+    return null;
+  }
+}
+
+function summarizePresenceLine(presence) {
+  if (!presence) return { text: "", isSpotify: false };
+  const parts = [];
+  const other = getRelevantDiscordActivities(presence)[0];
+  if (other) {
+    const kind = getActivityKindMeta(other);
+    parts.push(`${kind.icon} ${kind.verb} ${other.name}`);
+  }
+  const sp = presence.listening_to_spotify ? presence.spotify : null;
+  if (sp?.song) {
+    parts.push(`🎵 ${sp.song}`);
+  }
+  if (parts.length) {
+    return { text: parts.join(" · "), isSpotify: !other && Boolean(sp) };
+  }
+  if (presence.discord_status && presence.discord_status !== "offline") {
+    return { text: DISCORD_STATUS_LABELS[presence.discord_status] || "", isSpotify: false };
+  }
+  return { text: "", isSpotify: false };
+}
+
+async function hydrateUserListPresence(containerEl, profiles) {
+  const withDiscord = (profiles || []).filter((p) => p.discordId);
+  if (!withDiscord.length) return;
+
+  await Promise.all(
+    withDiscord.map(async (p) => {
+      const presence = await fetchLanyardPresenceCached(p.discordId);
+      if (!presence) return;
+      const row = containerEl.querySelector(`[data-user-row-id="${CSS.escape(p.id)}"]`);
+      if (!row) return;
+
+      const status = ["online", "idle", "dnd", "offline"].includes(presence.discord_status)
+        ? presence.discord_status
+        : "offline";
+
+      const dot = row.querySelector(".presence-dot");
+      if (dot) {
+        dot.className = `presence-dot presence-${status}`;
+        dot.title = `Discord: ${DISCORD_STATUS_LABELS[status]}`;
+      }
+
+      const liveEl = row.querySelector(".user-row-live");
+      const summary = summarizePresenceLine(presence);
+      if (liveEl && summary.text) {
+        liveEl.textContent = summary.text;
+        liveEl.classList.toggle("is-spotify", summary.isSpotify);
+        liveEl.classList.remove("hidden");
+      }
+    })
+  );
+}
+
 // --- Audio Preview Mini-Player Controller ---
 function isTrackCurrentlyPlaying(key) {
   return Boolean(playingTrack && playingTrack.key === key && !previewAudio.paused);
@@ -408,6 +869,17 @@ function syncAudioButtonsUI() {
     const match = isPlaying && activeKey === modalDraft.previewUrl;
     modalPlayBtn.classList.toggle("is-playing", match);
     modalPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
+  }
+
+  // Sync live Spotify preview button if present
+  const livePreviewBtn = document.getElementById("liveSpotifyPreviewBtn");
+  const liveTrackId = viewedPresence?.listening_to_spotify
+    ? viewedPresence.spotify?.track_id || viewedPresence.spotify?.song || ""
+    : "";
+  if (livePreviewBtn && liveTrackId && !livePreviewBtn.disabled) {
+    const match = isPlaying && playingTrack?.liveSpotifyId === liveTrackId;
+    livePreviewBtn.classList.toggle("is-playing", match);
+    livePreviewBtn.textContent = match ? "⏸ Pause preview" : "▶ Play preview";
   }
 
   miniPlayerToggleBtn.textContent = isPlaying ? "⏸" : "▶";
@@ -442,6 +914,7 @@ function togglePreviewAudio(track) {
   const key = track.previewUrl;
 
   if (playingTrack && playingTrack.key === key) {
+    if (track.liveSpotifyId) playingTrack.liveSpotifyId = track.liveSpotifyId;
     if (previewAudio.paused) {
       previewAudio.volume = currentVolume;
       previewAudio.play().catch(() => {});
@@ -455,6 +928,7 @@ function togglePreviewAudio(track) {
   playingTrack = {
     key,
     id: track.id || "",
+    liveSpotifyId: track.liveSpotifyId || "",
     title: track.title || "Track",
     artist: track.artist || "",
     poster: track.poster || "",
@@ -810,7 +1284,6 @@ async function toggleFollowForUser(targetUserId) {
     myFollowingSet.add(targetUserId);
   }
 
-  // Keep currently viewed profile's counters in sync immediately
   if (viewedProfile) {
     if (viewedProfile.id === targetUserId || viewedProfile.id === currentUser.id) {
       viewedFollowGraph = await dbGetFollowGraph(viewedProfile.id);
@@ -1357,7 +1830,7 @@ function renderActiveView() {
   renderCatalog();
 }
 
-// --- User List Renderer (shared by People & Connections modals) ---
+// --- User List Renderer (People & Friends with live presence dots & activity) ---
 function renderUserListInto(containerEl, profiles, emptyText) {
   if (!profiles.length) {
     containerEl.innerHTML = `<div class="list-empty-msg">${escapeHtml(emptyText)}</div>`;
@@ -1386,10 +1859,13 @@ function renderUserListInto(containerEl, profiles, emptyText) {
       }
 
       return `
-        <div class="user-row">
+        <div class="user-row" data-user-row-id="${escapeHtml(p.id)}">
           <button type="button" class="user-row-main" data-visit-username="${escapeHtml(p.username)}">
-            <div class="user-row-avatar" style="--user-accent: ${escapeHtml(p.accentColor || DEFAULT_ACCENT_COLOR)}">
-              ${renderAvatarHtml(p)}
+            <div class="user-avatar-wrap">
+              <div class="user-row-avatar" style="--user-accent: ${escapeHtml(p.accentColor || DEFAULT_ACCENT_COLOR)}">
+                ${renderAvatarHtml(p)}
+              </div>
+              <span class="presence-dot hidden"></span>
             </div>
             <div class="user-row-info">
               <div class="user-row-top">
@@ -1397,6 +1873,7 @@ function renderUserListInto(containerEl, profiles, emptyText) {
                 <span class="user-row-handle">@${escapeHtml(p.username)}</span>
                 ${badgeHtml}
               </div>
+              <div class="user-row-live hidden"></div>
               ${p.bio ? `<div class="user-row-bio">${escapeHtml(p.bio)}</div>` : ""}
             </div>
           </button>
@@ -1405,6 +1882,8 @@ function renderUserListInto(containerEl, profiles, emptyText) {
       `;
     })
     .join("");
+
+  hydrateUserListPresence(containerEl, profiles);
 }
 
 async function loadPeopleList() {
@@ -1751,7 +2230,6 @@ async function renderCompareStats() {
       return;
     }
 
-    // Find shared titles across all categories
     const sharedItems = [];
     Object.keys(CATEGORY_CONFIG).forEach((cat) => {
       const theirMap = new Map();
@@ -1771,7 +2249,6 @@ async function renderCompareStats() {
       (s) => Number(s.mine.rating) > 0 && Number(s.theirs.rating) > 0
     );
 
-    // Count genres (non-music) & music genres / artists
     const myGenres = {};
     const theirGenres = {};
     const myMusicGenres = {};
@@ -1801,9 +2278,7 @@ async function renderCompareStats() {
         myMusicGenres[g] = (myMusicGenres[g] || 0) + 1;
         myAllGenres[g] = (myAllGenres[g] || 0) + 1;
       });
-      if (item.artist) {
-        myArtists[item.artist] = (myArtists[item.artist] || 0) + 1;
-      }
+      if (item.artist) myArtists[item.artist] = (myArtists[item.artist] || 0) + 1;
     });
 
     (theirs.music || []).forEach((item) => {
@@ -1811,12 +2286,9 @@ async function renderCompareStats() {
         theirMusicGenres[g] = (theirMusicGenres[g] || 0) + 1;
         theirAllGenres[g] = (theirAllGenres[g] || 0) + 1;
       });
-      if (item.artist) {
-        theirArtists[item.artist] = (theirArtists[item.artist] || 0) + 1;
-      }
+      if (item.artist) theirArtists[item.artist] = (theirArtists[item.artist] || 0) + 1;
     });
 
-    // Calculate Taste Match %
     const genreSimilarity = computeCosineSimilarity(myAllGenres, theirAllGenres);
     let ratingSimilarity = null;
     if (sharedRated.length) {
@@ -1844,7 +2316,6 @@ async function renderCompareStats() {
       matchHint = "Based on genre overlap across catalogs";
     }
 
-    // Distinct colors for dual bars (fallback if both picked the exact same accent color)
     const theirColor = viewedProfile.accentColor || DEFAULT_ACCENT_COLOR;
     let myColor = currentUserProfile.accentColor || "#38bdf8";
     if (myColor.toLowerCase() === theirColor.toLowerCase()) {
@@ -1968,7 +2439,7 @@ function renderDetailedStats() {
   }
 }
 
-// --- Detail view modal (with "+ Add to my Watchlist" for visitors) ---
+// --- Detail view modal ---
 async function updateStealButtonState(item) {
   if (!currentUser || isOwner || !item) {
     viewItemStealBtn.classList.add("hidden");
@@ -2135,6 +2606,7 @@ function openProfileModal() {
   inputAvatar.value = viewedProfile.avatar;
   inputName.value = viewedProfile.name;
   inputBio.value = viewedProfile.bio;
+  inputDiscordId.value = viewedProfile.discordId || "";
   updateProfileModalAvatarPreview();
   openModal(profileModal);
 }
@@ -2169,6 +2641,7 @@ function openAuthModal(mode = "login") {
 
 // --- Load profile from Supabase ---
 async function loadProfileView(targetUsername = "") {
+  disconnectLanyard();
   showStatusScreen("⏳", "Loading profile...", "Connecting to cloud database.");
 
   try {
@@ -2235,6 +2708,10 @@ async function loadProfileView(targetUsername = "") {
     showProfileScreen();
     renderProfile();
     renderActiveView();
+
+    if (loadedProfile.discordId) {
+      connectLanyardForProfile(loadedProfile.discordId);
+    }
   } catch (err) {
     console.error(err);
     viewedProfile = null;
@@ -2275,7 +2752,7 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 7,
+    version: 8,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
@@ -2322,6 +2799,103 @@ async function importBackupFile(file) {
     importDataBtn.textContent = "⬆️ Import JSON";
   }
 }
+
+// --- Live Spotify Card Actions (Play 30s preview & + Add to Music) ---
+liveActivityBar.addEventListener("click", async (e) => {
+  const spotify = viewedPresence?.listening_to_spotify ? viewedPresence.spotify : null;
+  if (!spotify?.song) return;
+
+  const previewBtn = e.target.closest("#liveSpotifyPreviewBtn");
+  if (previewBtn) {
+    const liveTrackId = spotify.track_id || spotify.song;
+    if (playingTrack?.liveSpotifyId === liveTrackId && !previewAudio.paused) {
+      previewAudio.pause();
+      return;
+    }
+
+    previewBtn.disabled = true;
+    previewBtn.textContent = "⏳ Finding preview...";
+
+    const match = await resolveSpotifyTrackOnline(spotify);
+    previewBtn.disabled = false;
+
+    if (!match || !isSafeUrl(match.previewUrl)) {
+      previewBtn.textContent = "No preview found";
+      setTimeout(() => {
+        if (previewBtn.isConnected) previewBtn.textContent = "▶ Play preview";
+      }, 2000);
+      return;
+    }
+
+    togglePreviewAudio({
+      id: `spotify-${liveTrackId}`,
+      liveSpotifyId: liveTrackId,
+      title: spotify.song,
+      artist: formatSpotifyArtist(spotify.artist),
+      poster: spotify.album_art_url || match.poster || "",
+      previewUrl: match.previewUrl,
+    });
+    return;
+  }
+
+  const addBtn = e.target.closest("#liveSpotifyAddBtn");
+  if (addBtn) {
+    if (!currentUser) {
+      openAuthModal("login");
+      return;
+    }
+
+    addBtn.disabled = true;
+    addBtn.textContent = "Adding...";
+
+    try {
+      const mine = await ensureMyCatalogLoaded();
+      const artistLabel = formatSpotifyArtist(spotify.artist);
+
+      if (hasItemInMyCatalog("music", { title: spotify.song, artist: artistLabel })) {
+        addBtn.textContent = "✓ In your Music";
+        return;
+      }
+
+      const match = await resolveSpotifyTrackOnline(spotify);
+      let extra = {};
+      if (match) {
+        extra = await fetchMediaDetails("music", match);
+      }
+
+      const parsedYear = Number(extra.year || match?.year);
+      const payload = {
+        title: spotify.song,
+        artist: artistLabel || match?.artist || "",
+        album: spotify.album || match?.album || "",
+        year: parsedYear > 1880 ? parsedYear : null,
+        genre: extra.genre || match?.genre || "",
+        rating: 0,
+        status: "plan",
+        poster: spotify.album_art_url || match?.poster || "",
+        previewUrl: match?.previewUrl || "",
+        review: "",
+        description: extra.description || "",
+        extRating: "",
+        extVotes: 0,
+        extSource: "",
+      };
+
+      const created = await dbCreateMediaItem(currentUser.id, "music", payload);
+      if (mine && mine.music) {
+        mine.music.unshift(created);
+      }
+      if (isOwner) {
+        renderActiveView();
+      }
+      addBtn.textContent = "✓ Added to Music";
+    } catch (err) {
+      addBtn.disabled = false;
+      addBtn.textContent = "+ Music";
+      alert(err?.message || "Failed to add track.");
+    }
+  }
+});
 
 // --- Social Events (People, Connections, Follow, Compare, Steal) ---
 openPeopleBtn.addEventListener("click", () => openPeopleModal("all"));
@@ -2939,16 +3513,33 @@ profileForm.addEventListener("submit", async (e) => {
   saveProfileBtn.textContent = "Saving...";
 
   try {
+    const rawDiscord = inputDiscordId.value.trim();
+    const cleanedDiscord = cleanDiscordId(rawDiscord);
+    if (rawDiscord && !cleanedDiscord) {
+      alert("Discord User ID must be 17–20 digits (not a username).");
+      return;
+    }
+
+    const prevDiscordId = viewedProfile.discordId || "";
     const updated = await dbUpdateProfile(currentUser.id, {
       avatar: inputAvatar.value.trim() || "🎬",
       avatarUrl: profileModalAvatarUrl,
       name: inputName.value.trim() || viewedProfile.username,
       bio: inputBio.value.trim(),
+      discordId: cleanedDiscord,
     });
     viewedProfile = updated;
     currentUserProfile = updated;
     renderProfile();
     closeModal(profileModal);
+
+    if (cleanedDiscord !== prevDiscordId) {
+      if (cleanedDiscord) {
+        connectLanyardForProfile(cleanedDiscord);
+      } else {
+        disconnectLanyard();
+      }
+    }
   } catch (err) {
     alert(err?.message || "Failed to update profile.");
   } finally {

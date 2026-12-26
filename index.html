@@ -106,10 +106,17 @@
   <!-- Main profile interface -->
   <div class="container hidden" id="profileApp">
     <header class="profile-header">
-      <button class="avatar-btn" id="avatarBtn">🎬</button>
+      <div class="avatar-wrap">
+        <button class="avatar-btn" id="avatarBtn">🎬</button>
+        <span class="presence-dot hidden" id="profilePresenceDot" title=""></span>
+      </div>
+
       <div class="profile-identity">
         <h1 class="profile-name" id="profileName">XzashOfficial</h1>
-        <div class="profile-handle" id="profileHandle">@xzashofficial</div>
+        <div class="profile-handle-row">
+          <span class="profile-handle" id="profileHandle">@xzashofficial</span>
+          <span class="presence-label hidden" id="profilePresenceLabel"></span>
+        </div>
         <p class="profile-bio" id="profileBio">Personal catalog of movies, games, TV shows, and honest ratings</p>
 
         <!-- Social counters: Friends & Followers -->
@@ -136,6 +143,9 @@
         </div>
       </div>
     </header>
+
+    <!-- Live Discord Activity bar (Spotify + Games + Browser/Movies via PreMiD) -->
+    <section class="live-activity-bar hidden" id="liveActivityBar" aria-label="Live activity"></section>
 
     <div class="migration-banner hidden" id="migrationBanner">
       <div class="migration-text">
@@ -303,7 +313,7 @@
     </div>
   </div>
 
-  <!-- Profile Connections modal (Friends / Followers / Following) -->
+  <!-- Profile Connections modal -->
   <div class="modal-backdrop hidden" id="connectionsModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -510,7 +520,7 @@
     </div>
   </div>
 
-  <!-- Profile settings modal (with custom avatar photo upload) -->
+  <!-- Profile settings modal (with custom avatar + Discord Live Activity ID) -->
   <div class="modal-backdrop hidden" id="profileModal">
     <div class="modal">
       <div class="modal-header">
@@ -554,6 +564,22 @@
           <span>Bio</span>
           <textarea id="inputBio" class="input textarea" rows="2" maxlength="140"></textarea>
         </label>
+
+        <label class="field">
+          <span>Discord User ID (Live Spotify, Games &amp; Status)</span>
+          <input
+            type="text"
+            id="inputDiscordId"
+            class="input"
+            inputmode="numeric"
+            maxlength="20"
+            placeholder="e.g. 285480424904327179"
+          />
+          <span class="field-hint">
+            Join <a href="https://discord.gg/lanyard" target="_blank" rel="noopener noreferrer">Lanyard Discord</a> (you can mute it), copy your User ID in Discord &amp; paste it here. Add <a href="https://premid.app/" target="_blank" rel="noopener noreferrer">PreMiD</a> extension to also show YouTube, Twitch &amp; movies.
+          </span>
+        </label>
+
         <div class="modal-actions">
           <div class="modal-actions-right">
             <button type="button" class="btn-secondary" data-close="profileModal">Cancel</button>
