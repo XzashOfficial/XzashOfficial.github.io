@@ -223,6 +223,29 @@
       <span class="mini-player-time" id="miniPlayerTime">0:00 / 0:30</span>
     </div>
 
+    <div class="mini-player-volume">
+      <button
+        type="button"
+        class="mini-player-mute-btn"
+        id="miniPlayerMuteBtn"
+        title="Mute / Unmute"
+        aria-label="Mute or unmute"
+      >
+        🔊
+      </button>
+      <input
+        type="range"
+        id="miniPlayerVolume"
+        class="mini-player-vol-range"
+        min="0"
+        max="1"
+        step="0.01"
+        value="0.7"
+        aria-label="Volume"
+        title="Volume"
+      />
+    </div>
+
     <button type="button" class="mini-player-close" id="miniPlayerCloseBtn" title="Close player">
       ✕
     </button>

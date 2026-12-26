@@ -4,6 +4,7 @@ const STORAGE_KEYS = {
   failedPosters: "movieDiary_failedPosters_v1",
   migrationDismissed: "movieDiary_migrationDismissed_v1",
   theme: "movieDiary_theme_v1",
+  audioVolume: "movieDiary_audioVolume_v1",
 };
 
 const DEFAULT_ACCENT_COLOR = "#6366f1";
@@ -151,6 +152,25 @@ function loadSavedTheme() {
 function saveTheme(theme) {
   try {
     localStorage.setItem(STORAGE_KEYS.theme, theme === "light" ? "light" : "dark");
+  } catch {}
+}
+
+function loadSavedVolume() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.audioVolume);
+    if (raw === null) return 0.7;
+    const parsed = Number.parseFloat(raw);
+    if (!Number.isFinite(parsed)) return 0.7;
+    return Math.max(0, Math.min(1, parsed));
+  } catch {
+    return 0.7;
+  }
+}
+
+function saveVolume(volume) {
+  try {
+    const clamped = Math.max(0, Math.min(1, Number(volume) || 0));
+    localStorage.setItem(STORAGE_KEYS.audioVolume, String(clamped));
   } catch {}
 }
 

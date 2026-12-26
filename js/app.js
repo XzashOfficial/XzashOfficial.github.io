@@ -24,6 +24,8 @@ let modalDraft = createEmptyDraft();
 // Global audio preview mini-player state
 const previewAudio = new Audio();
 previewAudio.preload = "none";
+let currentVolume = loadSavedVolume();
+let lastNonZeroVolume = currentVolume > 0 ? currentVolume : 0.7;
 let playingTrack = null; // { key, title, artist, poster, previewUrl }
 
 function createEmptyDraft() {
@@ -109,6 +111,8 @@ const miniPlayerToggleBtn = document.getElementById("miniPlayerToggleBtn");
 const miniPlayerTrack = document.getElementById("miniPlayerTrack");
 const miniPlayerFill = document.getElementById("miniPlayerFill");
 const miniPlayerTime = document.getElementById("miniPlayerTime");
+const miniPlayerMuteBtn = document.getElementById("miniPlayerMuteBtn");
+const miniPlayerVolume = document.getElementById("miniPlayerVolume");
 const miniPlayerCloseBtn = document.getElementById("miniPlayerCloseBtn");
 
 // Auth modal
@@ -276,7 +280,6 @@ function syncAudioButtonsUI() {
   const activeKey = playingTrack?.key || "";
   const isPlaying = Boolean(activeKey && !previewAudio.paused);
 
-  // Sync card cover buttons
   itemsGrid.querySelectorAll("[data-preview-key]").forEach((btn) => {
     const match = isPlaying && btn.dataset.previewKey === activeKey;
     btn.classList.toggle("is-playing", match);
@@ -284,21 +287,18 @@ function syncAudioButtonsUI() {
     btn.closest(".media-card")?.classList.toggle("is-playing-card", match);
   });
 
-  // Sync View modal button
   if (activeViewItem && isSafeUrl(activeViewItem.previewUrl)) {
     const match = isPlaying && activeKey === activeViewItem.previewUrl;
     viewItemPlayBtn.classList.toggle("is-playing", match);
     viewItemPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
   }
 
-  // Sync Add/Edit modal button
   if (isSafeUrl(modalDraft.previewUrl)) {
     const match = isPlaying && activeKey === modalDraft.previewUrl;
     modalPlayBtn.classList.toggle("is-playing", match);
     modalPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
   }
 
-  // Sync floating mini-player
   miniPlayerToggleBtn.textContent = isPlaying ? "⏸" : "▶";
 }
 
@@ -332,6 +332,7 @@ function togglePreviewAudio(track) {
 
   if (playingTrack && playingTrack.key === key) {
     if (previewAudio.paused) {
+      previewAudio.volume = currentVolume;
       previewAudio.play().catch(() => {});
     } else {
       previewAudio.pause();
@@ -355,6 +356,7 @@ function togglePreviewAudio(track) {
 
   previewAudio.src = track.previewUrl;
   previewAudio.currentTime = 0;
+  previewAudio.volume = currentVolume;
   previewAudio
     .play()
     .then(() => syncAudioButtonsUI())
@@ -364,7 +366,10 @@ function togglePreviewAudio(track) {
 }
 
 previewAudio.addEventListener("timeupdate", () => {
-  const dur = Number.isFinite(previewAudio.duration) && previewAudio.duration > 0 ? previewAudio.duration : 30;
+  const dur =
+    Number.isFinite(previewAudio.duration) && previewAudio.duration > 0
+      ? previewAudio.duration
+      : 30;
   const pct = Math.min(100, (previewAudio.currentTime / dur) * 100);
   miniPlayerFill.style.width = `${pct}%`;
   miniPlayerTime.textContent = `${formatAudioTime(previewAudio.currentTime)} / ${formatAudioTime(dur)}`;
@@ -380,6 +385,7 @@ previewAudio.addEventListener("ended", () => {
 miniPlayerToggleBtn.addEventListener("click", () => {
   if (!playingTrack) return;
   if (previewAudio.paused) {
+    previewAudio.volume = currentVolume;
     previewAudio.play().catch(() => {});
   } else {
     previewAudio.pause();
@@ -394,6 +400,46 @@ miniPlayerTrack.addEventListener("click", (e) => {
 });
 
 miniPlayerCloseBtn.addEventListener("click", stopPreviewAudio);
+
+function applyAudioVolume(volume, persist = true) {
+  const clamped = Math.max(0, Math.min(1, Number(volume) || 0));
+  currentVolume = clamped;
+  if (clamped > 0) {
+    lastNonZeroVolume = clamped;
+  }
+
+  previewAudio.volume = clamped;
+  miniPlayerVolume.value = String(clamped);
+
+  if (clamped === 0) {
+    miniPlayerMuteBtn.textContent = "🔇";
+    miniPlayerMuteBtn.title = "Unmute";
+  } else if (clamped <= 0.5) {
+    miniPlayerMuteBtn.textContent = "🔉";
+    miniPlayerMuteBtn.title = `Volume ${Math.round(clamped * 100)}% (click to mute)`;
+  } else {
+    miniPlayerMuteBtn.textContent = "🔊";
+    miniPlayerMuteBtn.title = `Volume ${Math.round(clamped * 100)}% (click to mute)`;
+  }
+
+  if (persist) {
+    saveVolume(clamped);
+  }
+}
+
+miniPlayerVolume.addEventListener("input", () => {
+  applyAudioVolume(Number(miniPlayerVolume.value), true);
+});
+
+miniPlayerMuteBtn.addEventListener("click", () => {
+  if (currentVolume > 0) {
+    applyAudioVolume(0, true);
+  } else {
+    applyAudioVolume(lastNonZeroVolume || 0.7, true);
+  }
+});
+
+applyAudioVolume(currentVolume, false);
 
 // --- Collapsible 3-line overview ---
 function setupCollapsibleOverview(wrapEl, textEl, toggleBtn, text) {
