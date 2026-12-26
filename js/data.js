@@ -1,6 +1,5 @@
 const STORAGE_KEYS = {
   catalog: "movieDiary_catalog_v2",
-  notes: "movieDiary_notes_v1",
   profile: "movieDiary_profile_v1",
   failedPosters: "movieDiary_failedPosters_v1",
   migrationDismissed: "movieDiary_migrationDismissed_v1",
@@ -43,9 +42,7 @@ const CATEGORY_CONFIG = {
     addBtn: "+ Add Movie",
     modalAdd: "Add Movie",
     modalEdit: "Edit Movie",
-    titlePlaceholder: "e.g. Inception",
-    genreLabel: "Genre",
-    genrePlaceholder: "Sci-Fi",
+    titlePlaceholder: "e.g. Dune",
     statuses: {
       none: "No Status",
       plan: "Watchlist",
@@ -63,8 +60,6 @@ const CATEGORY_CONFIG = {
     modalAdd: "Add Show",
     modalEdit: "Edit Show",
     titlePlaceholder: "e.g. Breaking Bad",
-    genreLabel: "Genre",
-    genrePlaceholder: "Drama",
     statuses: {
       none: "No Status",
       plan: "Watchlist",
@@ -82,8 +77,6 @@ const CATEGORY_CONFIG = {
     modalAdd: "Add Game",
     modalEdit: "Edit Game",
     titlePlaceholder: "e.g. Elden Ring",
-    genreLabel: "Genre",
-    genrePlaceholder: "RPG",
     statuses: {
       none: "No Status",
       plan: "Backlog",
@@ -101,8 +94,6 @@ const CATEGORY_CONFIG = {
     modalAdd: "Add Book",
     modalEdit: "Edit Book",
     titlePlaceholder: "e.g. Dune",
-    genreLabel: "Genre / Author",
-    genrePlaceholder: "Sci-Fi",
     statuses: {
       none: "No Status",
       plan: "To Read",
@@ -162,24 +153,21 @@ function saveFailedPosters(failedMap) {
 function readLocalBrowserData() {
   try {
     const rawCatalog = localStorage.getItem(STORAGE_KEYS.catalog);
-    const rawNotes = localStorage.getItem(STORAGE_KEYS.notes);
     const rawProfile = localStorage.getItem(STORAGE_KEYS.profile);
 
-    if (!rawCatalog && !rawNotes) return null;
+    if (!rawCatalog) return null;
 
-    const catalog = rawCatalog ? JSON.parse(rawCatalog) : createEmptyCatalog();
-    const notes = rawNotes ? JSON.parse(rawNotes) : [];
+    const catalog = JSON.parse(rawCatalog);
     const profile = rawProfile ? JSON.parse(rawProfile) : null;
 
     const totalItems =
       (catalog.movies?.length || 0) +
       (catalog.series?.length || 0) +
       (catalog.games?.length || 0) +
-      (catalog.books?.length || 0) +
-      (Array.isArray(notes) ? notes.length : 0);
+      (catalog.books?.length || 0);
 
     if (!totalItems) return null;
-    return { profile, catalog, notes, totalItems };
+    return { profile, catalog, totalItems };
   } catch {
     return null;
   }

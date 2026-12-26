@@ -1,6 +1,6 @@
-// Paste your free OMDb API key from https://www.omdbapi.com/apikey.aspx
-// Enables real IMDb ratings, vote counts, plots, years, and genres for Movies & TV Shows
-const OMDB_API_KEY = "e95d2f75";
+// Optional: paste your free OMDb API key from https://www.omdbapi.com/apikey.aspx
+// Even without a key, Movies & TV Shows now pull Year, Genres, Overview, and real IMDb ratings/votes via Wikidata + Agregarr!
+const OMDB_API_KEY = "";
 
 function hasCyrillic(text) {
   return /[а-яё]/i.test(text);
@@ -13,7 +13,7 @@ function stripHtmlTags(html) {
     .trim();
 }
 
-function cleanText(text, maxLen = 500) {
+function cleanText(text, maxLen = 700) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   if (!clean || clean === "N/A") return "";
   if (clean.length <= maxLen) return clean;
@@ -30,6 +30,49 @@ function parseIntSafe(val) {
   return Number.isFinite(num) ? num : 0;
 }
 
+function capitalize(str) {
+  const s = String(str || "").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+
+// Smart fallback genre detector from Wikipedia summary text
+function detectGenresFromText(text) {
+  const src = String(text || "").toLowerCase();
+  if (!src) return "";
+
+  const rules = [
+    ["Sci-Fi", /\b(science fiction|sci-fi|space opera|cyberpunk|dystopian)\b/],
+    ["Action", /\baction\b/],
+    ["Adventure", /\badventure\b/],
+    ["Drama", /\bdrama\b/],
+    ["Comedy", /\b(comedy|comedic|satire)\b/],
+    ["Thriller", /\bthriller\b/],
+    ["Horror", /\bhorror\b/],
+    ["Crime", /\b(crime|gangster|neo-noir|heist)\b/],
+    ["Fantasy", /\bfantasy\b/],
+    ["Animation", /\b(animated|animation|anime)\b/],
+    ["Mystery", /\b(mystery|detective)\b/],
+    ["Romance", /\b(romance|romantic)\b/],
+    ["Biography", /\b(biographical|biopic|biography)\b/],
+    ["Documentary", /\bdocumentary\b/],
+    ["War", /\bwar film\b/],
+    ["Western", /\bwestern\b/],
+    ["Musical", /\bmusical\b/],
+    ["Superhero", /\bsuperhero\b/],
+    ["RPG", /\b(role-playing|rpg)\b/],
+    ["Shooter", /\b(first-person shooter|third-person shooter|shooter)\b/],
+    ["Platformer", /\b(platformer|platform game|metroidvania)\b/],
+    ["Strategy", /\bstrategy\b/],
+  ];
+
+  const found = [];
+  for (const [label, regex] of rules) {
+    if (regex.test(src)) found.push(label);
+    if (found.length >= 3) break;
+  }
+  return found.join(", ");
+}
+
 async function fetchJsonSafe(url) {
   try {
     const res = await fetch(url);
@@ -40,8 +83,8 @@ async function fetchJsonSafe(url) {
   }
 }
 
-// JSONP helper for Apple iTunes Search API (reliable keyless fallback for Movies)
-function fetchJsonp(url, timeoutMs = 7000) {
+// JSONP helper for Apple iTunes Search API (short timeout so fallback stays snappy)
+function fetchJsonp(url, timeoutMs = 3200) {
   return new Promise((resolve) => {
     const cbName = `__jsonp_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
     const script = document.createElement("script");
@@ -76,7 +119,71 @@ function fetchJsonp(url, timeoutMs = 7000) {
   });
 }
 
-// --- IMDb via OMDb API (Movies & TV Shows) ---
+// --- IMDb Ratings API (keyless, official IMDb dataset: rating + vote count) ---
+async function fetchImdbRatingById(imdbId) {
+  if (!imdbId) return null;
+  const data = await fetchJsonSafe(
+    `https://api.agregarr.org/api/ratings?id=${encodeURIComponent(imdbId)}`
+  );
+  const hit = Array.isArray(data) ? data[0] : null;
+  if (!hit || !hit.rating) return null;
+  return {
+    extRating: `${Number(hit.rating).toFixed(1)}/10`,
+    extVotes: Number(hit.votes) || 0,
+    extSource: "IMDb",
+  };
+}
+
+// --- Wikidata metadata resolver (keyless, CORS-safe: IMDb ID, exact year, exact genres) ---
+async function fetchWikidataMetadata(qid) {
+  if (!qid) return null;
+  const entityUrl =
+    `https://www.wikidata.org/w/api.php?action=wbgetentities` +
+    `&ids=${encodeURIComponent(qid)}&props=claims&format=json&origin=*`;
+
+  const data = await fetchJsonSafe(entityUrl);
+  const claims = data?.entities?.[qid]?.claims;
+  if (!claims) return null;
+
+  const imdbId = claims.P345?.[0]?.mainsnak?.datavalue?.value || "";
+
+  let year = "";
+  const pubTime = claims.P577?.[0]?.mainsnak?.datavalue?.value?.time || "";
+  if (pubTime) {
+    year = parseYear(pubTime);
+  }
+
+  let genre = "";
+  const genreIds = (claims.P136 || [])
+    .map((c) => c.mainsnak?.datavalue?.value?.id)
+    .filter(Boolean)
+    .slice(0, 3);
+
+  if (genreIds.length) {
+    const labelsUrl =
+      `https://www.wikidata.org/w/api.php?action=wbgetentities` +
+      `&ids=${encodeURIComponent(genreIds.join("|"))}&props=labels&languages=en&format=json&origin=*`;
+    const labelsData = await fetchJsonSafe(labelsUrl);
+    if (labelsData?.entities) {
+      const names = genreIds
+        .map((id) => labelsData.entities[id]?.labels?.en?.value || "")
+        .filter(Boolean)
+        .map((label) =>
+          label
+            .replace(/\b(film|video game|novel|television series)\b/gi, "")
+            .trim()
+        )
+        .filter(Boolean)
+        .map(capitalize);
+
+      genre = [...new Set(names)].slice(0, 3).join(", ");
+    }
+  }
+
+  return { imdbId, year, genre };
+}
+
+// --- OMDb API (optional, if OMDB_API_KEY is set) ---
 async function searchOmdb(query, type) {
   if (!OMDB_API_KEY) return [];
   const url =
@@ -110,7 +217,7 @@ async function fetchOmdbDetails(imdbId) {
   if (!OMDB_API_KEY || !imdbId) return null;
   const url =
     `https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}` +
-    `&i=${encodeURIComponent(imdbId)}&plot=short`;
+    `&i=${encodeURIComponent(imdbId)}&plot=full`;
 
   const data = await fetchJsonSafe(url);
   if (!data || data.Response !== "True") return null;
@@ -125,29 +232,14 @@ async function fetchOmdbDetails(imdbId) {
     year: parseYear(data.Year),
     genre: data.Genre && data.Genre !== "N/A" ? data.Genre : "",
     poster,
-    description: cleanText(data.Plot, 500),
+    description: cleanText(data.Plot, 700),
     extRating: rating,
     extVotes: votes,
     extSource: rating ? "IMDb" : "",
   };
 }
 
-// Free open-source IMDb ratings proxy by IMDb ID (used when OMDb key isn't set)
-async function fetchImdbRatingById(imdbId) {
-  if (!imdbId) return null;
-  const data = await fetchJsonSafe(
-    `https://api.agregarr.org/api/ratings?id=${encodeURIComponent(imdbId)}`
-  );
-  const hit = Array.isArray(data) ? data[0] : null;
-  if (!hit || !hit.rating) return null;
-  return {
-    extRating: `${Number(hit.rating).toFixed(1)}/10`,
-    extVotes: Number(hit.votes) || 0,
-    extSource: "IMDb",
-  };
-}
-
-// --- MOVIES fallback (Apple iTunes via JSONP) ---
+// --- MOVIES: Apple iTunes Search API (via JSONP) ---
 async function searchItunesMovies(query) {
   const country = hasCyrillic(query) ? "kz" : "us";
   const url =
@@ -164,7 +256,7 @@ async function searchItunesMovies(query) {
       const genre = item.primaryGenreName || "";
       const thumb = item.artworkUrl100 || "";
       const poster = thumb ? thumb.replace("100x100bb", "600x900bb") : "";
-      const description = cleanText(item.longDescription || item.shortDescription || "", 500);
+      const description = cleanText(item.longDescription || item.shortDescription || "", 700);
       return {
         provider: "itunes",
         title: item.trackName,
@@ -181,7 +273,7 @@ async function searchItunesMovies(query) {
     });
 }
 
-// --- TV SHOWS (TVmaze API — keyless, has rating, genres, synopsis, IMDb ID) ---
+// --- TV SHOWS: TVmaze API ---
 async function searchTvmazeShows(query) {
   const url = `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query)}`;
   const data = await fetchJsonSafe(url);
@@ -197,7 +289,7 @@ async function searchTvmazeShows(query) {
       const thumb = show.image?.medium || show.image?.original || "";
       const poster = show.image?.original || show.image?.medium || "";
       const rating = show.rating?.average ? `${show.rating.average}/10` : "";
-      const description = cleanText(stripHtmlTags(show.summary), 500);
+      const description = cleanText(stripHtmlTags(show.summary), 700);
       return {
         provider: "tvmaze",
         imdbId: show.externals?.imdb || "",
@@ -215,7 +307,7 @@ async function searchTvmazeShows(query) {
     });
 }
 
-// --- GAMES (CheapShark Deals API: Steam rating %, Steam review count, release year, HD cover) ---
+// --- GAMES: CheapShark Deals API (Steam rating %, reviews, year, Steam HD cover) ---
 async function searchGames(query) {
   const dealsUrl =
     `https://www.cheapshark.com/api/1.0/deals?title=${encodeURIComponent(query)}` +
@@ -235,8 +327,7 @@ async function searchGames(query) {
       }
     });
 
-    const unique = [...byGame.values()].slice(0, 8);
-    return unique.map((d) => {
+    return [...byGame.values()].slice(0, 8).map((d) => {
       const steamCover = d.steamAppID
         ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${d.steamAppID}/library_600x900.jpg`
         : "";
@@ -281,7 +372,6 @@ async function searchGames(query) {
     });
   }
 
-  // Fallback to /games endpoint if /deals returns nothing
   const gamesUrl = `https://www.cheapshark.com/api/1.0/games?title=${encodeURIComponent(query)}&limit=8`;
   const games = await fetchJsonSafe(gamesUrl);
   if (!Array.isArray(games) || !games.length) return [];
@@ -308,11 +398,11 @@ async function searchGames(query) {
     });
 }
 
-// --- BOOKS (Open Library Search + Works API for description, rating & vote count) ---
+// --- BOOKS: Open Library API ---
 async function searchBooks(query) {
   const url =
     `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}` +
-    `&limit=8&fields=key,title,first_publish_year,author_name,subject,cover_i,ratings_average,ratings_count`;
+    `&limit=8&fields=key,title,first_publish_year,author_name,cover_i,ratings_average,ratings_count`;
   const data = await fetchJsonSafe(url);
   if (!data?.docs?.length) return [];
 
@@ -355,45 +445,38 @@ async function fetchOpenLibraryDetails(workKey) {
       : data.description?.value || "";
 
   return {
-    description: cleanText(rawDesc, 500),
+    description: cleanText(rawDesc, 700),
   };
 }
 
-// --- Wikipedia summary helper (enriches Games description/genre & serves as universal fallback) ---
-async function fetchWikiSummary(query, hint = "") {
+// --- Wikipedia search & lookup (always includes wikibase_item for Wikidata/IMDb enrichment) ---
+async function fetchWikiPage(query, hint = "") {
   const lang = hasCyrillic(query) ? "ru" : "en";
   const searchTerm = `${query} ${hint}`.trim();
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search` +
-    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=2` +
-    `&prop=extracts|description|pageimages&exintro=1&explaintext=1&exsentences=3` +
-    `&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
+    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=3` +
+    `&prop=extracts|description|pageimages|pageprops&ppprop=wikibase_item` +
+    `&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
 
   const data = await fetchJsonSafe(url);
   const pages = data?.query?.pages;
   if (!pages) return null;
 
-  const first = Object.values(pages).sort((a, b) => (a.index || 99) - (b.index || 99))[0];
+  const sorted = Object.values(pages)
+    .sort((a, b) => (a.index || 99) - (b.index || 99))
+    .filter((p) => !/disambiguation|значения/i.test(p.description || ""));
+
+  const first = sorted[0];
   if (!first) return null;
 
   const shortDesc = first.description || "";
-  const extract = cleanText(first.extract || "", 450);
-  const year = parseYear(shortDesc) || parseYear(extract);
-
-  // Extract a clean genre label for games from Wikipedia's short description (e.g. "2022 action role-playing game")
-  let genre = "";
-  if (hint === "video game" && shortDesc) {
-    const cleaned = shortDesc
-      .replace(/\b(19|20)\d{2}\b/g, "")
-      .replace(/\bvideo game\b/gi, "")
-      .replace(/\bgame\b/gi, "")
-      .trim();
-    if (cleaned && cleaned.length <= 36) {
-      genre = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-    }
-  }
+  const extract = cleanText(first.extract || "", 700);
+  const year = parseYear(first.title) || parseYear(shortDesc) || parseYear(extract);
+  const genre = detectGenresFromText(`${shortDesc} ${extract}`);
 
   return {
+    qid: first.pageprops?.wikibase_item || "",
     year,
     genre,
     description: extract,
@@ -412,9 +495,9 @@ async function searchWikipediaFallback(category, query) {
   const searchTerm = `${query} ${hints[category] || ""}`.trim();
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search` +
-    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=6` +
-    `&prop=pageimages|description|extracts&exintro=1&explaintext=1&exsentences=3` +
-    `&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
+    `&gsrsearch=${encodeURIComponent(searchTerm)}&gsrlimit=8` +
+    `&prop=pageimages|description|extracts|pageprops&ppprop=wikibase_item` +
+    `&exintro=1&explaintext=1&exsentences=4&piprop=thumbnail&pithumbsize=500&pilicense=any&format=json&origin=*`;
 
   const data = await fetchJsonSafe(url);
   const pages = data?.query?.pages;
@@ -422,22 +505,28 @@ async function searchWikipediaFallback(category, query) {
 
   return Object.values(pages)
     .sort((a, b) => (a.index || 99) - (b.index || 99))
+    .filter((p) => !/disambiguation|значения/i.test(p.description || ""))
+    .slice(0, 7)
     .map((page) => {
       const desc = page.description || "";
+      const extract = cleanText(page.extract || "", 700);
+      const year = parseYear(page.title) || parseYear(desc) || parseYear(extract);
+      const genre = detectGenresFromText(`${desc} ${extract}`);
       const cleanTitle = page.title.replace(/\s*\([^)]*\)\s*$/, "").trim();
       const img = page.thumbnail?.source || "";
       return {
         provider: "wiki",
+        qid: page.pageprops?.wikibase_item || "",
         title: cleanTitle,
-        year: parseYear(desc),
-        genre: "",
+        year,
+        genre,
         poster: img,
         thumb: img,
-        description: cleanText(page.extract || "", 450),
+        description: extract,
         extRating: "",
         extVotes: 0,
         extSource: "",
-        subtitle: desc || "Wikipedia",
+        subtitle: [year, genre || desc || "Wikipedia"].filter(Boolean).join(" · "),
       };
     });
 }
@@ -468,17 +557,60 @@ async function searchMediaOnline(category, query) {
   return results;
 }
 
-// Fetches rich details (rating, votes, plot/description, genre) right after user picks an item
+// Enriches picked item with exact Year, Genre, Overview, and real IMDb/Steam/OpenLibrary ratings & votes
 async function fetchMediaDetails(category, picked) {
   if (!picked) return {};
 
-  // 1. OMDb (IMDb full record: rating, votes, plot, genres, year)
+  // 1. OMDb (direct IMDb record)
   if (picked.provider === "omdb" && picked.imdbId) {
     const details = await fetchOmdbDetails(picked.imdbId);
     return details || {};
   }
 
-  // 2. TVmaze: try upgrading to real IMDb rating/votes via imdbId if available
+  // 2. Wikipedia hit -> upgrade via Wikidata (exact year, exact genres, IMDb ID) + real IMDb ratings/votes
+  if (picked.provider === "wiki" && picked.qid) {
+    const wd = await fetchWikidataMetadata(picked.qid);
+    const merged = {
+      year: wd?.year || picked.year || "",
+      genre: wd?.genre || picked.genre || "",
+    };
+
+    if (wd?.imdbId) {
+      if (OMDB_API_KEY) {
+        const omdb = await fetchOmdbDetails(wd.imdbId);
+        if (omdb) return { ...merged, ...omdb };
+      }
+      const imdb = await fetchImdbRatingById(wd.imdbId);
+      if (imdb) Object.assign(merged, imdb);
+    }
+    return merged;
+  }
+
+  // 3. iTunes movie -> enrich with real IMDb rating + votes via Wikipedia -> Wikidata
+  if (picked.provider === "itunes") {
+    const hint = picked.year ? `${picked.year} film` : "film";
+    const wiki = await fetchWikiPage(picked.title, hint);
+    if (wiki?.qid) {
+      const wd = await fetchWikidataMetadata(wiki.qid);
+      const merged = {
+        year: picked.year || wd?.year || wiki.year || "",
+        genre: wd?.genre || picked.genre || wiki.genre || "",
+        description: picked.description || wiki.description || "",
+      };
+      if (wd?.imdbId) {
+        if (OMDB_API_KEY) {
+          const omdb = await fetchOmdbDetails(wd.imdbId);
+          if (omdb) return { ...merged, ...omdb };
+        }
+        const imdb = await fetchImdbRatingById(wd.imdbId);
+        if (imdb) Object.assign(merged, imdb);
+      }
+      return merged;
+    }
+    return {};
+  }
+
+  // 4. TVmaze -> upgrade to real IMDb rating & vote count via imdbId
   if (picked.provider === "tvmaze" && picked.imdbId) {
     if (OMDB_API_KEY) {
       const omdb = await fetchOmdbDetails(picked.imdbId);
@@ -488,19 +620,26 @@ async function fetchMediaDetails(category, picked) {
     if (imdb) return imdb;
   }
 
-  // 3. Games: enrich with description & genre from Wikipedia
-  if (category === "games" && !picked.description) {
-    const wiki = await fetchWikiSummary(picked.title, "video game");
+  // 5. Games -> enrich description & exact genres via Wikipedia + Wikidata
+  if (category === "games") {
+    const wiki = await fetchWikiPage(picked.title, "video game");
     if (wiki) {
+      let wdGenre = "";
+      let wdYear = "";
+      if (wiki.qid) {
+        const wd = await fetchWikidataMetadata(wiki.qid);
+        wdGenre = wd?.genre || "";
+        wdYear = wd?.year || "";
+      }
       return {
-        year: picked.year || wiki.year,
-        genre: picked.genre || wiki.genre,
-        description: wiki.description,
+        year: picked.year || wdYear || wiki.year || "",
+        genre: wdGenre || wiki.genre || picked.genre || "",
+        description: wiki.description || picked.description || "",
       };
     }
   }
 
-  // 4. Books: fetch synopsis from Open Library Works API
+  // 6. Books -> fetch synopsis from Open Library Works API
   if (picked.provider === "openlibrary" && picked.workKey) {
     const details = await fetchOpenLibraryDetails(picked.workKey);
     return details || {};

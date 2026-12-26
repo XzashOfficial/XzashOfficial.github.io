@@ -134,7 +134,7 @@
       <button class="tab-btn" data-tab="series">📺 TV Shows</button>
       <button class="tab-btn" data-tab="games">🎮 Games</button>
       <button class="tab-btn" data-tab="books">📚 Books</button>
-      <button class="tab-btn" data-tab="notes">📝 Notes</button>
+      <button class="tab-btn" data-tab="music">🎵 Music</button>
     </nav>
 
     <!-- Catalog section -->
@@ -169,24 +169,12 @@
       </div>
     </main>
 
-    <!-- Notes section -->
-    <section id="notesSection" class="hidden">
-      <div class="toolbar">
-        <input
-          type="text"
-          id="notesSearchInput"
-          class="input search-input"
-          placeholder="Search notes and tags..."
-        />
-        <button class="btn-primary hidden" id="addNoteBtn">+ New Note</button>
-      </div>
-
-      <div class="notes-grid" id="notesGrid"></div>
-
-      <div class="empty-state hidden" id="emptyNotesState">
-        <div class="empty-icon">📝</div>
-        <h3>No notes yet</h3>
-        <p>Write down thoughts, watchlists, or ideas for later.</p>
+    <!-- Music section (empty placeholder for now) -->
+    <section id="musicSection" class="hidden">
+      <div class="empty-state">
+        <div class="empty-icon">🎵</div>
+        <h3>Music section is empty for now</h3>
+        <p>Albums, artists, and favorite tracks will appear here soon.</p>
       </div>
     </section>
   </div>
@@ -250,7 +238,7 @@
     </div>
   </div>
 
-  <!-- Item details modal -->
+  <!-- Item details modal (for guests & owner) -->
   <div class="modal-backdrop hidden" id="itemViewModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -270,7 +258,8 @@
 
           <div class="detail-block hidden" id="viewItemDescWrap">
             <div class="detail-block-label">Overview</div>
-            <p class="detail-desc" id="viewItemDescription"></p>
+            <p class="detail-desc clamped" id="viewItemDescription"></p>
+            <button type="button" class="read-more-btn hidden" id="viewItemDescToggle">Read more</button>
           </div>
 
           <div class="detail-block" id="viewItemReviewWrap">
@@ -288,28 +277,7 @@
     </div>
   </div>
 
-  <!-- Note details modal -->
-  <div class="modal-backdrop hidden" id="noteViewModal">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 id="viewNoteTitle">Note</h2>
-        <button class="modal-close" data-close="noteViewModal">✕</button>
-      </div>
-      <div class="note-view-meta">
-        <span class="note-tag hidden" id="viewNoteTag"></span>
-        <span class="note-date" id="viewNoteDate"></span>
-      </div>
-      <p class="detail-review" id="viewNoteContent"></p>
-      <div class="modal-actions">
-        <div class="modal-actions-right">
-          <button type="button" class="btn-secondary" data-close="noteViewModal">Close</button>
-          <button type="button" class="btn-primary hidden" id="viewNoteEditBtn">✏️ Edit</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Add / Edit catalog item modal -->
+  <!-- Add / Edit catalog item modal (read-only DB info + editable Status, Rating & Review only) -->
   <div class="modal-backdrop hidden" id="itemModal">
     <div class="modal modal-wide">
       <div class="modal-header">
@@ -318,12 +286,11 @@
       </div>
       <form id="itemForm" class="modal-form">
         <input type="hidden" id="itemId" />
-        <input type="hidden" id="itemPoster" />
 
         <!-- Live search bar -->
         <div class="lookup-wrap" id="mediaLookupWrap">
           <label class="field">
-            <span id="mediaLookupLabel">🔍 Quick search (auto-fills poster, rating, votes & overview)</span>
+            <span id="mediaLookupLabel">🔍 Search database</span>
             <div class="lookup-input-box">
               <input
                 type="text"
@@ -338,39 +305,32 @@
           <div class="lookup-dropdown hidden" id="mediaLookupResults"></div>
         </div>
 
-        <!-- Clean poster + main fields -->
-        <div class="item-editor-main">
+        <!-- Read-only info card populated from database -->
+        <div class="selected-media-card" id="selectedMediaCard">
           <div class="poster-slot" id="posterSlot">
             <img id="posterSlotImg" class="hidden" alt="Selected poster" />
             <span class="poster-fallback" id="posterSlotFallback">🎬</span>
           </div>
 
-          <div class="item-fields-col">
-            <label class="field">
-              <span id="itemTitleLabel">Title</span>
-              <input type="text" id="itemTitle" class="input" required placeholder="e.g. Dune" />
-            </label>
-
-            <div class="field-row">
-              <label class="field">
-                <span>Year</span>
-                <input type="number" id="itemYear" class="input" min="1880" max="2035" placeholder="2021" />
-              </label>
-              <label class="field">
-                <span id="itemGenreLabel">Genre</span>
-                <input type="text" id="itemGenre" class="input" placeholder="Sci-Fi" />
-              </label>
+          <div class="selected-media-info">
+            <div class="selected-empty-hint" id="modalEmptyHint">
+              Search and select a title above — poster, year, genre, rating, and overview will load automatically.
             </div>
 
-            <div class="ext-rating-pill hidden" id="modalExtRatingPill"></div>
+            <div class="selected-media-content hidden" id="modalInfoContent">
+              <h3 class="selected-media-title" id="modalItemTitle"></h3>
+              <div class="selected-media-meta" id="modalItemMeta"></div>
+              <div class="ext-rating-pill hidden" id="modalExtRatingPill"></div>
+
+              <div class="modal-overview-wrap hidden" id="modalOverviewWrap">
+                <p class="detail-desc clamped" id="modalOverviewText"></p>
+                <button type="button" class="read-more-btn hidden" id="modalOverviewToggle">Read more</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <label class="field">
-          <span>Overview (auto-filled from database)</span>
-          <textarea id="itemDescription" class="input textarea" rows="2" placeholder="Plot or summary will appear here after selecting from search..."></textarea>
-        </label>
-
+        <!-- User-editable controls ONLY: Status, Rating, Review -->
         <div class="field">
           <span>Status (click to cycle)</span>
           <button type="button" class="status-cycle-btn status-none modal-status-btn" id="itemStatusBtn">
@@ -394,38 +354,6 @@
           <div class="modal-actions-right">
             <button type="button" class="btn-secondary" data-close="itemModal">Cancel</button>
             <button type="submit" class="btn-primary" id="saveItemBtn">Save</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Add / Edit note modal -->
-  <div class="modal-backdrop hidden" id="noteModal">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 id="noteModalTitle">New Note</h2>
-        <button class="modal-close" data-close="noteModal">✕</button>
-      </div>
-      <form id="noteForm" class="modal-form">
-        <input type="hidden" id="noteId" />
-        <label class="field">
-          <span>Title</span>
-          <input type="text" id="noteTitle" class="input" required placeholder="e.g. Weekend watchlist" />
-        </label>
-        <label class="field">
-          <span>Tag</span>
-          <input type="text" id="noteTag" class="input" placeholder="Ideas / Movies / Games" />
-        </label>
-        <label class="field">
-          <span>Content</span>
-          <textarea id="noteContent" class="input textarea" rows="5" required placeholder="Write something..."></textarea>
-        </label>
-        <div class="modal-actions">
-          <button type="button" class="btn-danger hidden" id="deleteNoteBtn">Delete</button>
-          <div class="modal-actions-right">
-            <button type="button" class="btn-secondary" data-close="noteModal">Cancel</button>
-            <button type="submit" class="btn-primary" id="saveNoteBtn">Save</button>
           </div>
         </div>
       </form>

@@ -1702,3 +1702,87 @@ body {
   line-height: 1.55;
   white-space: pre-line;
 }
+
+/* Read-only media info card inside Add/Edit modal */
+.selected-media-card {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.selected-media-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.selected-empty-hint {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.5;
+  padding: 12px 0;
+}
+
+.selected-media-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.selected-media-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.selected-media-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.modal-overview-wrap {
+  margin-top: 4px;
+}
+
+/* 3-line collapsible overview with "Read more" */
+.detail-desc.clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.read-more-btn {
+  margin-top: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.read-more-btn:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .selected-media-card {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .selected-media-content {
+    align-items: center;
+  }
+}

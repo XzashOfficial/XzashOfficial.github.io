@@ -4,7 +4,6 @@ let viewedProfile = null;
 let isOwner = false;
 
 let catalog = createEmptyCatalog();
-let notes = [];
 let failedPosters = loadFailedPosters();
 let currentTheme = loadSavedTheme();
 
@@ -13,15 +12,27 @@ let activeStatusFilter = "all";
 let statsViewMode = "current";
 let authMode = "login";
 let activeViewItem = null;
-let activeViewNote = null;
 const inFlightPosterIds = new Set();
 
-// Live lookup & details state
+// Live lookup & read-only media metadata draft for Add/Edit modal
 let lookupDebounceTimer = null;
 let lookupRequestSeq = 0;
 let detailsRequestSeq = 0;
 let lastLookupResults = [];
-let modalExtMeta = { extRating: "", extVotes: 0, extSource: "" };
+let modalDraft = createEmptyDraft();
+
+function createEmptyDraft() {
+  return {
+    title: "",
+    year: "",
+    genre: "",
+    poster: "",
+    description: "",
+    extRating: "",
+    extVotes: 0,
+    extSource: "",
+  };
+}
 
 // Top bar, theme, and color controls
 const themeToggleBtn = document.getElementById("themeToggleBtn");
@@ -68,7 +79,7 @@ const quickDoneLabel = document.getElementById("quickDoneLabel");
 
 // Sections
 const catalogSection = document.getElementById("catalogSection");
-const notesSection = document.getElementById("notesSection");
+const musicSection = document.getElementById("musicSection");
 
 // Catalog elements
 const itemsGrid = document.getElementById("itemsGrid");
@@ -80,12 +91,6 @@ const genreFilter = document.getElementById("genreFilter");
 const sortSelect = document.getElementById("sortSelect");
 const addItemBtn = document.getElementById("addItemBtn");
 const statusFilterBar = document.getElementById("statusFilterBar");
-
-// Notes elements
-const notesSearchInput = document.getElementById("notesSearchInput");
-const addNoteBtn = document.getElementById("addNoteBtn");
-const notesGrid = document.getElementById("notesGrid");
-const emptyNotesState = document.getElementById("emptyNotesState");
 
 // Auth modal
 const authModal = document.getElementById("authModal");
@@ -110,24 +115,16 @@ const viewItemExtRating = document.getElementById("viewItemExtRating");
 const viewItemStatus = document.getElementById("viewItemStatus");
 const viewItemDescWrap = document.getElementById("viewItemDescWrap");
 const viewItemDescription = document.getElementById("viewItemDescription");
+const viewItemDescToggle = document.getElementById("viewItemDescToggle");
 const viewItemReviewWrap = document.getElementById("viewItemReviewWrap");
 const viewItemReview = document.getElementById("viewItemReview");
 const viewItemEditBtn = document.getElementById("viewItemEditBtn");
 
-// Note view modal
-const noteViewModal = document.getElementById("noteViewModal");
-const viewNoteTitle = document.getElementById("viewNoteTitle");
-const viewNoteTag = document.getElementById("viewNoteTag");
-const viewNoteDate = document.getElementById("viewNoteDate");
-const viewNoteContent = document.getElementById("viewNoteContent");
-const viewNoteEditBtn = document.getElementById("viewNoteEditBtn");
-
-// Item edit modal & live lookup
+// Item edit modal & read-only info card
 const itemModal = document.getElementById("itemModal");
 const itemForm = document.getElementById("itemForm");
 const itemModalTitle = document.getElementById("itemModalTitle");
 const itemIdInput = document.getElementById("itemId");
-const itemPosterInput = document.getElementById("itemPoster");
 
 const mediaLookupWrap = document.getElementById("mediaLookupWrap");
 const mediaLookupInput = document.getElementById("mediaLookupInput");
@@ -136,13 +133,15 @@ const mediaLookupResults = document.getElementById("mediaLookupResults");
 
 const posterSlotImg = document.getElementById("posterSlotImg");
 const posterSlotFallback = document.getElementById("posterSlotFallback");
+const modalEmptyHint = document.getElementById("modalEmptyHint");
+const modalInfoContent = document.getElementById("modalInfoContent");
+const modalItemTitle = document.getElementById("modalItemTitle");
+const modalItemMeta = document.getElementById("modalItemMeta");
 const modalExtRatingPill = document.getElementById("modalExtRatingPill");
+const modalOverviewWrap = document.getElementById("modalOverviewWrap");
+const modalOverviewText = document.getElementById("modalOverviewText");
+const modalOverviewToggle = document.getElementById("modalOverviewToggle");
 
-const itemTitleInput = document.getElementById("itemTitle");
-const itemYearInput = document.getElementById("itemYear");
-const itemGenreLabel = document.getElementById("itemGenreLabel");
-const itemGenreInput = document.getElementById("itemGenre");
-const itemDescriptionInput = document.getElementById("itemDescription");
 const itemStatusBtn = document.getElementById("itemStatusBtn");
 const itemStatusText = document.getElementById("itemStatusText");
 const itemRatingInput = document.getElementById("itemRating");
@@ -152,17 +151,6 @@ const deleteItemBtn = document.getElementById("deleteItemBtn");
 const saveItemBtn = document.getElementById("saveItemBtn");
 
 let modalCurrentStatus = "none";
-
-// Note edit modal
-const noteModal = document.getElementById("noteModal");
-const noteForm = document.getElementById("noteForm");
-const noteModalTitle = document.getElementById("noteModalTitle");
-const noteIdInput = document.getElementById("noteId");
-const noteTitleInput = document.getElementById("noteTitle");
-const noteTagInput = document.getElementById("noteTag");
-const noteContentInput = document.getElementById("noteContent");
-const deleteNoteBtn = document.getElementById("deleteNoteBtn");
-const saveNoteBtn = document.getElementById("saveNoteBtn");
 
 // Profile edit modal
 const profileModal = document.getElementById("profileModal");
@@ -241,6 +229,39 @@ function splitGenres(genreStr) {
     .map((g) => g.trim())
     .filter(Boolean);
 }
+
+// Sets read-only overview clamped to 3 lines & shows "Read more" only if overflowing
+function setupCollapsibleOverview(wrapEl, textEl, toggleBtn, text) {
+  const clean = String(text || "").trim();
+  if (!clean) {
+    wrapEl.classList.add("hidden");
+    textEl.textContent = "";
+    toggleBtn.classList.add("hidden");
+    return;
+  }
+
+  wrapEl.classList.remove("hidden");
+  textEl.textContent = clean;
+  textEl.classList.add("clamped");
+  toggleBtn.textContent = "Read more";
+  toggleBtn.classList.add("hidden");
+
+  requestAnimationFrame(() => {
+    if (textEl.scrollHeight > textEl.clientHeight + 2) {
+      toggleBtn.classList.remove("hidden");
+    }
+  });
+}
+
+function bindCollapsibleToggle(textEl, toggleBtn) {
+  toggleBtn.addEventListener("click", () => {
+    const isNowClamped = textEl.classList.toggle("clamped");
+    toggleBtn.textContent = isNowClamped ? "Read more" : "Show less";
+  });
+}
+
+bindCollapsibleToggle(viewItemDescription, viewItemDescToggle);
+bindCollapsibleToggle(modalOverviewText, modalOverviewToggle);
 
 function applyTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
@@ -439,7 +460,7 @@ function updateMigrationBanner() {
 
   const dismissed = localStorage.getItem(STORAGE_KEYS.migrationDismissed) === "1";
   const localData = readLocalBrowserData();
-  const cloudTotal = getAllMediaItems().length + notes.length;
+  const cloudTotal = getAllMediaItems().length;
 
   if (!dismissed && localData && cloudTotal === 0) {
     migrationSubtext.textContent = `Found ${localData.totalItems} local entries. Move them to your cloud profile in one click.`;
@@ -453,28 +474,6 @@ function updateModalStatusUI(status) {
   modalCurrentStatus = STATUS_ORDER.includes(status) ? status : "none";
   itemStatusBtn.className = `status-cycle-btn status-${modalCurrentStatus} modal-status-btn`;
   itemStatusText.textContent = getStatusLabel(activeTab, modalCurrentStatus);
-}
-
-function updateModalExtMeta(extRating = "", extVotes = 0, extSource = "", loadingText = "") {
-  modalExtMeta = {
-    extRating: extRating || "",
-    extVotes: Number(extVotes) || 0,
-    extSource: extSource || "",
-  };
-
-  if (loadingText) {
-    modalExtRatingPill.textContent = loadingText;
-    modalExtRatingPill.classList.remove("hidden");
-    return;
-  }
-
-  const line = formatExtRatingLine(modalExtMeta.extRating, modalExtMeta.extVotes, modalExtMeta.extSource);
-  if (line) {
-    modalExtRatingPill.textContent = line;
-    modalExtRatingPill.classList.remove("hidden");
-  } else {
-    modalExtRatingPill.classList.add("hidden");
-  }
 }
 
 function updatePosterPreview(url) {
@@ -494,6 +493,50 @@ posterSlotImg.addEventListener("error", () => {
   posterSlotFallback.classList.remove("hidden");
 });
 
+// Renders the read-only info card inside Add/Edit modal
+function renderModalMediaCard(loadingBadgeText = "") {
+  const hasSelection = Boolean(modalDraft.title);
+
+  updatePosterPreview(modalDraft.poster);
+  modalEmptyHint.classList.toggle("hidden", hasSelection);
+  modalInfoContent.classList.toggle("hidden", !hasSelection);
+  saveItemBtn.disabled = !hasSelection;
+
+  if (!hasSelection) {
+    modalExtRatingPill.classList.add("hidden");
+    modalOverviewWrap.classList.add("hidden");
+    return;
+  }
+
+  modalItemTitle.textContent = modalDraft.title;
+  const metaText = formatItemMeta(modalDraft);
+  modalItemMeta.textContent = metaText || "Loading details...";
+
+  if (loadingBadgeText) {
+    modalExtRatingPill.textContent = loadingBadgeText;
+    modalExtRatingPill.classList.remove("hidden");
+  } else {
+    const extLine = formatExtRatingLine(
+      modalDraft.extRating,
+      modalDraft.extVotes,
+      modalDraft.extSource
+    );
+    if (extLine) {
+      modalExtRatingPill.textContent = extLine;
+      modalExtRatingPill.classList.remove("hidden");
+    } else {
+      modalExtRatingPill.classList.add("hidden");
+    }
+  }
+
+  setupCollapsibleOverview(
+    modalOverviewWrap,
+    modalOverviewText,
+    modalOverviewToggle,
+    modalDraft.description
+  );
+}
+
 function hideLookupDropdown() {
   mediaLookupResults.classList.add("hidden");
 }
@@ -503,14 +546,18 @@ function renderLookupResults(results) {
   lastLookupResults = results;
 
   if (!results.length) {
-    mediaLookupResults.innerHTML = `<div class="lookup-empty">No matches found — you can fill the fields manually below.</div>`;
+    mediaLookupResults.innerHTML = `<div class="lookup-empty">No matches found. Try another title or English name.</div>`;
     mediaLookupResults.classList.remove("hidden");
     return;
   }
 
   mediaLookupResults.innerHTML = results
     .map((item, idx) => {
-      const thumbSrc = isSafeUrl(item.thumb) ? item.thumb : isSafeUrl(item.poster) ? item.poster : "";
+      const thumbSrc = isSafeUrl(item.thumb)
+        ? item.thumb
+        : isSafeUrl(item.poster)
+        ? item.poster
+        : "";
       return `
         <button type="button" class="lookup-item" data-lookup-index="${idx}">
           <div class="lookup-thumb">
@@ -574,7 +621,6 @@ function renderProfile() {
   });
 
   addItemBtn.classList.toggle("hidden", !isOwner);
-  addNoteBtn.classList.toggle("hidden", !isOwner);
 
   updateTopBar();
   updateMigrationBanner();
@@ -590,16 +636,13 @@ function getAllMediaItems() {
 }
 
 function renderQuickStats() {
-  if (activeTab === "notes") {
-    const allMedia = getAllMediaItems();
-    const doneTotal = allMedia.filter((item) => item.status === "done").length;
-
-    quickCount.textContent = notes.length;
-    quickCountLabel.textContent = "notes";
-    quickAvg.textContent = allMedia.length;
-    quickAvgLabel.textContent = "in catalog";
-    quickDone.textContent = doneTotal;
-    quickDoneLabel.textContent = "completed";
+  if (activeTab === "music") {
+    quickCount.textContent = "0";
+    quickCountLabel.textContent = "tracks";
+    quickAvg.textContent = "—";
+    quickAvgLabel.textContent = "average";
+    quickDone.textContent = "0";
+    quickDoneLabel.textContent = "listened";
     return;
   }
 
@@ -824,46 +867,13 @@ async function hydrateMissingPosters(category, items) {
   }
 }
 
-function renderNotes() {
-  const query = notesSearchInput.value.trim().toLowerCase();
-  const filtered = notes.filter(
-    (n) =>
-      n.title.toLowerCase().includes(query) ||
-      (n.tag || "").toLowerCase().includes(query) ||
-      (n.content || "").toLowerCase().includes(query)
-  );
-
-  if (!filtered.length) {
-    notesGrid.innerHTML = "";
-    emptyNotesState.classList.remove("hidden");
-    return;
-  }
-
-  emptyNotesState.classList.add("hidden");
-  notesGrid.innerHTML = filtered
-    .map(
-      (note) => `
-      <article class="note-card" data-note-id="${escapeHtml(note.id)}">
-        <div class="note-top">
-          <h3 class="note-title">${escapeHtml(note.title)}</h3>
-          ${note.tag ? `<span class="note-tag">${escapeHtml(note.tag)}</span>` : ""}
-        </div>
-        <p class="note-text">${escapeHtml(note.content)}</p>
-        <div class="note-date">${escapeHtml(note.date || "")}</div>
-      </article>
-    `
-    )
-    .join("");
-}
-
 function renderActiveView() {
   renderQuickStats();
-  if (activeTab === "notes") {
+  if (activeTab === "music") {
     catalogSection.classList.add("hidden");
-    notesSection.classList.remove("hidden");
-    renderNotes();
+    musicSection.classList.remove("hidden");
   } else {
-    notesSection.classList.add("hidden");
+    musicSection.classList.add("hidden");
     catalogSection.classList.remove("hidden");
     renderStatusFilters();
     renderGenreFilter();
@@ -974,50 +984,9 @@ function renderCategoryStats(categoryKey) {
   `;
 }
 
-function renderNotesStats() {
-  statsModalTitle.textContent = "Stats: 📝 Notes";
-
-  if (!notes.length) {
-    statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">No notes yet.</p>`;
-    return;
-  }
-
-  const tagCounts = {};
-  notes.forEach((n) => {
-    const tag = (n.tag || "").trim() || "Untagged";
-    tagCounts[tag] = (tagCounts[tag] || 0) + 1;
-  });
-  const topTags = Object.entries(tagCounts)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
-
-  const uniqueTags = Object.keys(tagCounts).filter((t) => t !== "Untagged").length;
-  const totalWords = notes.reduce(
-    (sum, n) => sum + ((n.content || "").trim().split(/\s+/).filter(Boolean).length),
-    0
-  );
-
-  statsBody.innerHTML = `
-    <div class="stats-grid">
-      <div class="stats-box"><strong>${notes.length}</strong><span>Total notes</span></div>
-      <div class="stats-box"><strong>${uniqueTags}</strong><span>Unique tags</span></div>
-      <div class="stats-box"><strong>${totalWords}</strong><span>Words written</span></div>
-    </div>
-
-    <div class="stats-section-title">By tags</div>
-    ${topTags
-      .map(([tag, num]) => {
-        const pct = Math.round((num / notes.length) * 100);
-        return `
-          <div class="bar-row">
-            <span>${escapeHtml(tag)}</span>
-            <div class="bar-track"><div class="bar-fill" style="width: ${pct}%"></div></div>
-            <span>${num}</span>
-          </div>
-        `;
-      })
-      .join("")}
-  `;
+function renderMusicStats() {
+  statsModalTitle.textContent = "Stats: 🎵 Music";
+  statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 24px 0;">Music section is empty for now.</p>`;
 }
 
 function renderGlobalStats() {
@@ -1025,7 +994,7 @@ function renderGlobalStats() {
   const allMedia = getAllMediaItems();
   const totalMedia = allMedia.length;
 
-  if (!totalMedia && !notes.length) {
+  if (!totalMedia) {
     statsBody.innerHTML = `<p style="color: var(--muted); text-align: center; padding: 20px 0;">This profile is empty.</p>`;
     return;
   }
@@ -1058,7 +1027,7 @@ function renderGlobalStats() {
       <div class="stats-box"><strong>${doneTotal}</strong><span>Completed</span></div>
     </div>
 
-    <div class="stats-section-title">By section (plus ${notes.length} notes)</div>
+    <div class="stats-section-title">By section</div>
     ${categoryRows
       .map((row) => {
         const pct = totalMedia ? Math.round((row.count / totalMedia) * 100) : 0;
@@ -1114,8 +1083,8 @@ function renderGlobalStats() {
 
 function renderDetailedStats() {
   statsCurrentTabBtn.textContent =
-    activeTab === "notes"
-      ? "📝 Notes"
+    activeTab === "music"
+      ? "🎵 Music"
       : `${CATEGORY_CONFIG[activeTab].icon} ${CATEGORY_CONFIG[activeTab].name}`;
 
   statsTabs.querySelectorAll(".stats-tab-btn").forEach((btn) => {
@@ -1124,14 +1093,14 @@ function renderDetailedStats() {
 
   if (statsViewMode === "all") {
     renderGlobalStats();
-  } else if (activeTab === "notes") {
-    renderNotesStats();
+  } else if (activeTab === "music") {
+    renderMusicStats();
   } else {
     renderCategoryStats(activeTab);
   }
 }
 
-// --- Detail view modals ---
+// --- Detail view modal ---
 function openItemViewModal(item) {
   activeViewItem = item;
   const cfg = CATEGORY_CONFIG[activeTab];
@@ -1155,13 +1124,6 @@ function openItemViewModal(item) {
   viewItemStatus.className = `status-badge status-${status}`;
   viewItemStatus.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(getStatusLabel(activeTab, status))}</span>`;
 
-  if (item.description) {
-    viewItemDescription.textContent = item.description;
-    viewItemDescWrap.classList.remove("hidden");
-  } else {
-    viewItemDescWrap.classList.add("hidden");
-  }
-
   if (item.review) {
     viewItemReview.textContent = item.review;
     viewItemReviewWrap.classList.remove("hidden");
@@ -1181,33 +1143,19 @@ function openItemViewModal(item) {
   }
 
   openModal(itemViewModal);
+  setupCollapsibleOverview(
+    viewItemDescWrap,
+    viewItemDescription,
+    viewItemDescToggle,
+    item.description
+  );
 }
 
-function openNoteViewModal(note) {
-  activeViewNote = note;
-  viewNoteTitle.textContent = note.title;
-  viewNoteDate.textContent = note.date || "";
-  viewNoteContent.textContent = note.content || "";
-
-  if (note.tag) {
-    viewNoteTag.textContent = note.tag;
-    viewNoteTag.classList.remove("hidden");
-  } else {
-    viewNoteTag.classList.add("hidden");
-  }
-
-  viewNoteEditBtn.classList.toggle("hidden", !isOwner);
-  openModal(noteViewModal);
-}
-
-// --- Edit modals ---
+// --- Add / Edit modal ---
 function openItemModal(item = null) {
-  if (!isOwner) return;
+  if (!isOwner || activeTab === "music") return;
   detailsRequestSeq++;
   const cfg = CATEGORY_CONFIG[activeTab];
-  itemTitleInput.placeholder = cfg.titlePlaceholder;
-  itemGenreLabel.textContent = cfg.genreLabel;
-  itemGenreInput.placeholder = cfg.genrePlaceholder;
   posterSlotFallback.textContent = cfg.icon;
   mediaLookupInput.placeholder = `Search ${cfg.name.toLowerCase()} (${cfg.titlePlaceholder})...`;
   mediaLookupInput.value = "";
@@ -1217,13 +1165,16 @@ function openItemModal(item = null) {
   if (item) {
     itemModalTitle.textContent = cfg.modalEdit;
     itemIdInput.value = item.id;
-    itemTitleInput.value = item.title;
-    itemYearInput.value = item.year || "";
-    itemGenreInput.value = item.genre || "";
-    itemPosterInput.value = item.poster || "";
-    itemDescriptionInput.value = item.description || "";
-    updatePosterPreview(item.poster || "");
-    updateModalExtMeta(item.extRating, item.extVotes, item.extSource);
+    modalDraft = {
+      title: item.title || "",
+      year: item.year || "",
+      genre: item.genre || "",
+      poster: item.poster || "",
+      description: item.description || "",
+      extRating: item.extRating || "",
+      extVotes: Number(item.extVotes) || 0,
+      extSource: item.extSource || "",
+    };
     updateModalStatusUI(item.status || "none");
     itemRatingInput.value = item.rating ?? 0;
     ratingValueLabel.textContent = Number(item.rating) > 0 ? `${item.rating} / 10` : "Unrated";
@@ -1233,11 +1184,7 @@ function openItemModal(item = null) {
     itemModalTitle.textContent = cfg.modalAdd;
     itemForm.reset();
     itemIdInput.value = "";
-    itemYearInput.value = "";
-    itemPosterInput.value = "";
-    itemDescriptionInput.value = "";
-    updatePosterPreview("");
-    updateModalExtMeta("", 0, "");
+    modalDraft = createEmptyDraft();
     updateModalStatusUI("plan");
     itemRatingInput.value = 0;
     ratingValueLabel.textContent = "Unrated";
@@ -1245,27 +1192,10 @@ function openItemModal(item = null) {
   }
 
   openModal(itemModal);
+  renderModalMediaCard();
   if (!item) {
     setTimeout(() => mediaLookupInput.focus(), 50);
   }
-}
-
-function openNoteModal(note = null) {
-  if (!isOwner) return;
-  if (note) {
-    noteModalTitle.textContent = "Edit Note";
-    noteIdInput.value = note.id;
-    noteTitleInput.value = note.title;
-    noteTagInput.value = note.tag || "";
-    noteContentInput.value = note.content || "";
-    deleteNoteBtn.classList.remove("hidden");
-  } else {
-    noteModalTitle.textContent = "New Note";
-    noteForm.reset();
-    noteIdInput.value = "";
-    deleteNoteBtn.classList.add("hidden");
-  }
-  openModal(noteModal);
 }
 
 function openProfileModal() {
@@ -1356,7 +1286,6 @@ async function loadProfileView(targetUsername = "") {
     viewedProfile = loadedProfile;
     isOwner = Boolean(currentUser && currentUser.id === loadedProfile.id);
     catalog = userData.catalog;
-    notes = userData.notes;
 
     showProfileScreen();
     renderProfile();
@@ -1400,11 +1329,10 @@ async function initApp() {
 function exportBackup() {
   if (!viewedProfile) return;
   const payload = {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     profile: viewedProfile,
     catalog,
-    notes,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -1423,7 +1351,7 @@ async function importBackupFile(file) {
     const text = await file.text();
     const parsed = JSON.parse(text);
 
-    if (!parsed || typeof parsed !== "object" || (!parsed.catalog && !parsed.notes && !parsed.profile)) {
+    if (!parsed || typeof parsed !== "object" || (!parsed.catalog && !parsed.profile)) {
       alert("This file does not look like a valid backup for this site.");
       return;
     }
@@ -1474,40 +1402,37 @@ mediaLookupResults.addEventListener("click", async (e) => {
   const picked = lastLookupResults[Number(btn.dataset.lookupIndex)];
   if (!picked) return;
 
-  // 1. Immediately populate known fields from the search hit
-  itemTitleInput.value = picked.title || "";
-  itemYearInput.value = picked.year || "";
-  itemGenreInput.value = picked.genre || "";
-  itemPosterInput.value = picked.poster || "";
-  itemDescriptionInput.value = picked.description || "";
-  updatePosterPreview(picked.poster || "");
+  modalDraft = {
+    title: picked.title || "",
+    year: picked.year || "",
+    genre: picked.genre || "",
+    poster: picked.poster || "",
+    description: picked.description || "",
+    extRating: picked.extRating || "",
+    extVotes: Number(picked.extVotes) || 0,
+    extSource: picked.extSource || "",
+  };
 
   mediaLookupInput.value = "";
   hideLookupDropdown();
+  renderModalMediaCard("⏳ Loading rating & details...");
 
-  // 2. Fetch full metadata (IMDb rating/votes/plot, Wikipedia summary, Open Library synopsis)
   const reqId = ++detailsRequestSeq;
-  updateModalExtMeta(picked.extRating, picked.extVotes, picked.extSource, "⏳ Loading rating & overview...");
-
   const details = await fetchMediaDetails(activeTab, picked);
   if (reqId !== detailsRequestSeq) return;
 
-  if (details.title) itemTitleInput.value = details.title;
-  if (details.year) itemYearInput.value = details.year;
-  if (details.genre) itemGenreInput.value = details.genre;
-  if (details.poster) {
-    itemPosterInput.value = details.poster;
-    updatePosterPreview(details.poster);
-  }
-  if (details.description) {
-    itemDescriptionInput.value = details.description;
-  }
+  modalDraft = {
+    title: details.title || modalDraft.title,
+    year: details.year || modalDraft.year,
+    genre: details.genre || modalDraft.genre,
+    poster: details.poster || modalDraft.poster,
+    description: details.description || modalDraft.description,
+    extRating: details.extRating || modalDraft.extRating,
+    extVotes: details.extVotes ?? modalDraft.extVotes,
+    extSource: details.extSource || modalDraft.extSource,
+  };
 
-  updateModalExtMeta(
-    details.extRating || picked.extRating || "",
-    details.extVotes ?? picked.extVotes ?? 0,
-    details.extSource || picked.extSource || ""
-  );
+  renderModalMediaCard();
 });
 
 // --- Theme & color events ---
@@ -1759,44 +1684,37 @@ itemRatingInput.addEventListener("input", () => {
 
 itemForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!isOwner || !currentUser) return;
+  if (!isOwner || !currentUser || !modalDraft.title) return;
 
   const id = itemIdInput.value;
-  const title = itemTitleInput.value.trim();
-  let poster = itemPosterInput.value.trim();
-
   saveItemBtn.disabled = true;
   saveItemBtn.textContent = "Saving...";
 
   try {
-    if (!poster && title) {
-      poster = await findPosterOnline(activeTab, title);
-    }
-
-    const parsedYear = Number(itemYearInput.value);
+    const parsedYear = Number(modalDraft.year);
     const payload = {
-      title,
+      title: modalDraft.title,
       year: parsedYear > 1880 ? parsedYear : null,
-      genre: itemGenreInput.value.trim(),
+      genre: modalDraft.genre || "",
       rating: Number(itemRatingInput.value),
       status: modalCurrentStatus,
-      poster,
+      poster: modalDraft.poster || "",
       review: itemReviewInput.value.trim(),
-      description: itemDescriptionInput.value.trim(),
-      extRating: modalExtMeta.extRating,
-      extVotes: modalExtMeta.extVotes,
-      extSource: modalExtMeta.extSource,
+      description: modalDraft.description || "",
+      extRating: modalDraft.extRating || "",
+      extVotes: Number(modalDraft.extVotes) || 0,
+      extSource: modalDraft.extSource || "",
     };
 
     if (id) {
       const updated = await dbUpdateMediaItem(id, payload);
       catalog[activeTab] = catalog[activeTab].map((m) => (m.id === id ? updated : m));
-      if (poster) clearPosterFailed(id);
-      else markPosterFailed(id, title);
+      if (payload.poster) clearPosterFailed(id);
+      else markPosterFailed(id, payload.title);
     } else {
       const created = await dbCreateMediaItem(currentUser.id, activeTab, payload);
       catalog[activeTab].unshift(created);
-      if (!poster) markPosterFailed(created.id, title);
+      if (!payload.poster) markPosterFailed(created.id, payload.title);
     }
 
     updateMigrationBanner();
@@ -1825,79 +1743,6 @@ deleteItemBtn.addEventListener("click", async () => {
     closeModal(itemModal);
   } catch (err) {
     alert(err?.message || "Failed to delete entry.");
-  }
-});
-
-notesSearchInput.addEventListener("input", renderNotes);
-addNoteBtn.addEventListener("click", () => openNoteModal());
-
-notesGrid.addEventListener("click", (e) => {
-  const card = e.target.closest(".note-card");
-  if (!card) return;
-  const found = notes.find((n) => n.id === card.dataset.noteId);
-  if (found) openNoteViewModal(found);
-});
-
-viewNoteEditBtn.addEventListener("click", () => {
-  if (!isOwner || !activeViewNote) return;
-  const note = activeViewNote;
-  closeModal(noteViewModal);
-  openNoteModal(note);
-});
-
-noteForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!isOwner || !currentUser) return;
-
-  const id = noteIdInput.value;
-  const notePayload = {
-    title: noteTitleInput.value.trim(),
-    tag: noteTagInput.value.trim(),
-    content: noteContentInput.value.trim(),
-    date: new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }),
-  };
-
-  saveNoteBtn.disabled = true;
-  saveNoteBtn.textContent = "Saving...";
-
-  try {
-    if (id) {
-      const updated = await dbUpdateNote(id, notePayload);
-      notes = notes.map((n) => (n.id === id ? updated : n));
-    } else {
-      const created = await dbCreateNote(currentUser.id, notePayload);
-      notes.unshift(created);
-    }
-
-    updateMigrationBanner();
-    renderActiveView();
-    closeModal(noteModal);
-  } catch (err) {
-    alert(err?.message || "Failed to save note.");
-  } finally {
-    saveNoteBtn.disabled = false;
-    saveNoteBtn.textContent = "Save";
-  }
-});
-
-deleteNoteBtn.addEventListener("click", async () => {
-  const id = noteIdInput.value;
-  if (!id || !isOwner) return;
-  const target = notes.find((n) => n.id === id);
-  const label = target ? `"${target.title}"` : "this note";
-  if (!confirm(`Delete note ${label}? This action cannot be undone.`)) return;
-
-  try {
-    await dbDeleteNote(id);
-    notes = notes.filter((n) => n.id !== id);
-    renderActiveView();
-    closeModal(noteModal);
-  } catch (err) {
-    alert(err?.message || "Failed to delete note.");
   }
 });
 
@@ -1978,9 +1823,7 @@ document.addEventListener("keydown", (e) => {
       return;
     }
     colorPopover.classList.add("hidden");
-    [authModal, itemViewModal, noteViewModal, itemModal, noteModal, profileModal, statsModal].forEach(
-      closeModal
-    );
+    [authModal, itemViewModal, itemModal, profileModal, statsModal].forEach(closeModal);
   }
 });
 

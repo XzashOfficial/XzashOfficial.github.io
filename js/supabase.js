@@ -42,16 +42,6 @@ function mapMediaRow(row) {
   };
 }
 
-function mapNoteRow(row) {
-  return {
-    id: row.id,
-    title: row.title,
-    tag: row.tag || "",
-    content: row.content || "",
-    date: row.note_date || "",
-  };
-}
-
 async function dbGetProfileByUsername(username) {
   const clean = String(username || "").trim().toLowerCase();
   if (!clean) return null;
@@ -121,31 +111,22 @@ async function dbUpdateProfileAppearance(userId, accentColor, neonEnabled) {
 }
 
 async function dbLoadUserData(userId) {
-  const [mediaRes, notesRes] = await Promise.all([
-    sb
-      .from("media_items")
-      .select(MEDIA_COLUMNS)
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false }),
-    sb
-      .from("notes")
-      .select("id, title, tag, content, note_date")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: false }),
-  ]);
+  const { data, error } = await sb
+    .from("media_items")
+    .select(MEDIA_COLUMNS)
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
 
-  if (mediaRes.error) throw mediaRes.error;
-  if (notesRes.error) throw notesRes.error;
+  if (error) throw error;
 
   const catalogData = createEmptyCatalog();
-  (mediaRes.data || []).forEach((row) => {
+  (data || []).forEach((row) => {
     if (catalogData[row.category]) {
       catalogData[row.category].push(mapMediaRow(row));
     }
   });
 
-  const notesData = (notesRes.data || []).map(mapNoteRow);
-  return { catalog: catalogData, notes: notesData };
+  return { catalog: catalogData };
 }
 
 function toDbMediaPayload(item) {
@@ -196,45 +177,6 @@ async function dbDeleteMediaItem(itemId) {
   if (error) throw error;
 }
 
-async function dbCreateNote(userId, note) {
-  const { data, error } = await sb
-    .from("notes")
-    .insert({
-      user_id: userId,
-      title: note.title,
-      tag: note.tag || "",
-      content: note.content || "",
-      note_date: note.date || "",
-    })
-    .select("id, title, tag, content, note_date")
-    .single();
-
-  if (error) throw error;
-  return mapNoteRow(data);
-}
-
-async function dbUpdateNote(noteId, note) {
-  const { data, error } = await sb
-    .from("notes")
-    .update({
-      title: note.title,
-      tag: note.tag || "",
-      content: note.content || "",
-      note_date: note.date || "",
-    })
-    .eq("id", noteId)
-    .select("id, title, tag, content, note_date")
-    .single();
-
-  if (error) throw error;
-  return mapNoteRow(data);
-}
-
-async function dbDeleteNote(noteId) {
-  const { error } = await sb.from("notes").delete().eq("id", noteId);
-  if (error) throw error;
-}
-
 async function dbReplaceAllUserData(userId, payload) {
   if (payload.profile) {
     await dbUpdateProfile(userId, {
@@ -276,26 +218,6 @@ async function dbReplaceAllUserData(userId, payload) {
     if (rows.length) {
       const { error: insMediaErr } = await sb.from("media_items").insert(rows);
       if (insMediaErr) throw insMediaErr;
-    }
-  }
-
-  if (Array.isArray(payload.notes)) {
-    const { error: delNotesErr } = await sb.from("notes").delete().eq("user_id", userId);
-    if (delNotesErr) throw delNotesErr;
-
-    const noteRows = payload.notes
-      .filter((n) => n?.title)
-      .map((n) => ({
-        user_id: userId,
-        title: String(n.title).trim(),
-        tag: String(n.tag || "").trim(),
-        content: String(n.content || "").trim(),
-        note_date: String(n.date || n.note_date || ""),
-      }));
-
-    if (noteRows.length) {
-      const { error: insNotesErr } = await sb.from("notes").insert(noteRows);
-      if (insNotesErr) throw insNotesErr;
     }
   }
 }
