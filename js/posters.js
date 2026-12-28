@@ -1,6 +1,6 @@
 // Optional: paste your free OMDb API key from https://www.omdbapi.com/apikey.aspx
 // Even without a key, Movies & TV Shows now pull Year, Genres, Overview, and real IMDb ratings/votes via Wikidata + Agregarr!
-const OMDB_API_KEY = "";
+const OMDB_API_KEY = "e95d2f75";
 
 function hasCyrillic(text) {
   return /[а-яё]/i.test(text);
