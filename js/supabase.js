@@ -692,3 +692,38 @@ async function dbGetUserStreak(userId) {
   const map = await dbGetUserStreaksByIds([userId]);
   return map.get(userId) || null;
 }
+
+// --- Profile Top 4 Favorites Showcase ---
+async function dbGetUserFavorites(userId) {
+  if (!userId) return [];
+  const { data, error } = await sb
+    .from("media_items")
+    .select(`${MEDIA_COLUMNS}, is_favorite, favorited_at`)
+    .eq("user_id", userId)
+    .eq("is_favorite", true)
+    .order("favorited_at", { ascending: true })
+    .limit(4);
+
+  if (error) throw error;
+  return (data || []).map((row) => ({
+    ...mapMediaRow(row),
+    isFavorite: true,
+    favoritedAt: row.favorited_at || null,
+  }));
+}
+
+async function dbSetMediaFavorite(itemId, isFavorite) {
+  const { data, error } = await sb
+    .from("media_items")
+    .update({ is_favorite: Boolean(isFavorite) })
+    .eq("id", itemId)
+    .select(`${MEDIA_COLUMNS}, is_favorite, favorited_at`)
+    .single();
+
+  if (error) throw error;
+  return {
+    ...mapMediaRow(data),
+    isFavorite: Boolean(data.is_favorite),
+    favoritedAt: data.favorited_at || null,
+  };
+}
