@@ -624,3 +624,71 @@ async function dbGetFriendStreaks(userId) {
   });
   return map;
 }
+
+// --- Daily Check-ins & Personal Streaks ---
+async function dbCreateCheckin(userId, { mood = "", body = "", media = null } = {}) {
+  const cleanMood = String(mood || "").trim().slice(0, 32);
+  const cleanBody = String(body || "").trim().slice(0, 1000);
+  const cleanMedia = sanitizeSharedMediaPayload(media);
+
+  if (!cleanBody && !cleanMood && !cleanMedia) {
+    throw new Error("Write a note, pick a mood, or attach a title first.");
+  }
+
+  const payload = {
+    user_id: userId,
+    kind: "checkin",
+    mood: cleanMood,
+    body: cleanBody,
+    category: cleanMedia ? cleanMedia.category : "",
+    title: cleanMedia ? cleanMedia.title : "",
+    artist: cleanMedia ? cleanMedia.artist : "",
+    subtitle: cleanMedia ? cleanMedia.subtitle : "",
+    poster: cleanMedia ? cleanMedia.poster : "",
+    preview_url: cleanMedia ? cleanMedia.previewUrl : "",
+    rating: cleanMedia ? cleanMedia.rating : 0,
+    status: cleanMedia ? cleanMedia.status : "none",
+  };
+
+  const { data, error } = await sb
+    .from("feed_posts")
+    .insert(payload)
+    .select(FEED_COLUMNS)
+    .single();
+
+  if (error) throw error;
+  return mapFeedPostRow(data);
+}
+
+async function dbDeleteFeedPost(postId) {
+  const { error } = await sb.from("feed_posts").delete().eq("id", postId);
+  if (error) throw error;
+}
+
+async function dbGetUserStreaksByIds(userIds) {
+  const uniqueIds = [...new Set((userIds || []).filter(Boolean))];
+  const map = new Map();
+  if (!uniqueIds.length) return map;
+
+  const { data, error } = await sb
+    .from("user_streaks")
+    .select("user_id, current_streak, best_streak, last_active_date")
+    .in("user_id", uniqueIds);
+
+  if (error) throw error;
+
+  (data || []).forEach((row) => {
+    map.set(row.user_id, {
+      currentStreak: Number(row.current_streak) || 0,
+      bestStreak: Number(row.best_streak) || 0,
+      lastActiveDate: row.last_active_date || null,
+    });
+  });
+  return map;
+}
+
+async function dbGetUserStreak(userId) {
+  if (!userId) return null;
+  const map = await dbGetUserStreaksByIds([userId]);
+  return map.get(userId) || null;
+}

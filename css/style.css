@@ -4687,3 +4687,201 @@ body {
     font-size: 9.5px;
   }
 }
+
+/* =========================================================
+   LIFE V2 — Daily Check-ins & Personal Streaks
+   ========================================================= */
+
+.checkin-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-neon="on"] .checkin-card {
+  border-color: rgba(var(--accent-rgb), 0.42);
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.12),
+    0 0 18px rgba(var(--accent-rgb), 0.14),
+    var(--card-shadow);
+}
+
+.checkin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.checkin-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.checkin-heading {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.checkin-counter {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.personal-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.personal-streak-pill.is-done {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+  border-color: rgba(249, 115, 22, 0.45);
+}
+
+.personal-streak-pill.is-pending {
+  background: rgba(234, 179, 8, 0.14);
+  color: #facc15;
+  border-color: rgba(234, 179, 8, 0.5);
+  border-style: dashed;
+}
+
+[data-theme="light"] .personal-streak-pill.is-done {
+  color: #c2410c;
+}
+
+[data-theme="light"] .personal-streak-pill.is-pending {
+  color: #a16207;
+}
+
+.checkin-moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mood-chip {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.12s;
+}
+
+.mood-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.mood-chip.is-active {
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.checkin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.checkin-textarea {
+  width: 100%;
+  min-height: 58px;
+  resize: vertical;
+  font-size: 13.5px;
+}
+
+.checkin-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Check-in post appearance in Feed */
+.feed-card.is-checkin-card {
+  border-left: 3px solid var(--post-accent, var(--accent));
+}
+
+.checkin-post-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.checkin-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(var(--accent-rgb), 0.15);
+  color: var(--text);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+}
+
+.checkin-del-btn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.checkin-del-btn:hover {
+  color: var(--red);
+  text-decoration: underline;
+}
+
+.checkin-lifted-body {
+  margin-top: 0;
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+.author-streak-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(249, 115, 22, 0.14);
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.35);
+}
+
+.author-streak-mini.is-pending {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+[data-theme="light"] .author-streak-mini {
+  color: #c2410c;
+}
