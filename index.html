@@ -39,6 +39,7 @@
         <button type="button" class="nav-tab-btn" data-nav-view="chats">
           <span class="nav-tab-icon">💬</span>
           <span class="nav-tab-label">Chats</span>
+          <span class="nav-badge hidden" id="navChatsBadge">0</span>
         </button>
         <button type="button" class="nav-tab-btn" data-nav-view="profile">
           <span class="nav-tab-icon">👤</span>
@@ -117,11 +118,9 @@
 
   <!-- SCREEN 1: FEED (Default Home) -->
   <section class="container feed-container hidden" id="feedView">
-    <!-- Live Discord/Spotify Friends Strip -->
     <div class="live-strip hidden" id="liveFriendsStrip"></div>
     <div class="live-detail-wrap hidden" id="liveFriendDetail"></div>
 
-    <!-- Guest welcome banner -->
     <div class="feed-guest-banner hidden" id="feedGuestBanner">
       <div class="feed-guest-text">
         <strong>Welcome to Life</strong>
@@ -178,14 +177,93 @@
     <div class="user-list explore-user-list" id="exploreList"></div>
   </section>
 
-  <!-- SCREEN 3: CHATS (Preview placeholder for Stage 3) -->
-  <section class="container hidden" id="chatsView">
-    <div class="center-card">
+  <!-- SCREEN 3: FRIENDS CHATS -->
+  <section class="container chats-container hidden" id="chatsView">
+    <!-- Guest prompt -->
+    <div class="center-card hidden" id="chatsGuestState">
       <div class="empty-icon">💬</div>
       <h2>Friends Chat</h2>
-      <p>Direct messaging with mutual friends, shared movie &amp; music cards, and friend streaks is arriving in the next update.</p>
+      <p>Sign in to message mutual friends, share movies &amp; tracks directly, and build daily friend streaks.</p>
       <div class="center-card-actions">
-        <button type="button" class="btn-primary" id="chatsExploreBtn">Find Friends in Explore</button>
+        <button type="button" class="btn-primary" id="chatsGuestLoginBtn">Sign In</button>
+        <button type="button" class="btn-secondary" id="chatsGuestRegisterBtn">Create Account</button>
+      </div>
+    </div>
+
+    <!-- Split Messenger Shell -->
+    <div class="chats-shell hidden" id="chatsShell">
+      <aside class="chats-sidebar">
+        <div class="chats-sidebar-head">
+          <h2>💬 Friends</h2>
+          <input
+            type="text"
+            id="chatsFriendSearch"
+            class="input chats-search-input"
+            placeholder="Search friends..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="chats-friends-list" id="chatsFriendsList"></div>
+
+        <div class="chats-empty-friends hidden" id="chatsEmptyFriends">
+          <div class="empty-icon">🤝</div>
+          <h3>No mutual friends yet</h3>
+          <p>Messaging is friends-only. Follow someone who follows you back to unlock chat.</p>
+          <button type="button" class="btn-primary btn-sm" id="chatsExploreBtn">Find Friends in Explore</button>
+        </div>
+      </aside>
+
+      <div class="chat-thread-pane">
+        <div class="chat-empty-pane" id="chatEmptyPane">
+          <div class="empty-icon">💬</div>
+          <h3>Select a friend</h3>
+          <p>Pick a conversation on the left to chat, share media cards, and keep your 🔥 streak going.</p>
+        </div>
+
+        <div class="chat-active-pane hidden" id="chatActivePane">
+          <div class="chat-thread-head">
+            <button type="button" class="chat-back-btn" id="chatBackBtn" aria-label="Back to friends">←</button>
+            <button type="button" class="chat-peer-btn" id="chatPeerHeaderBtn">
+              <div class="user-avatar-wrap">
+                <div class="user-row-avatar chat-head-avatar" id="chatPeerAvatar">🎬</div>
+                <span class="presence-dot hidden" id="chatPeerDot"></span>
+              </div>
+              <div class="chat-peer-meta">
+                <div class="chat-peer-name-row">
+                  <strong id="chatPeerName">Friend</strong>
+                  <span class="friend-streak-pill hidden" id="chatPeerStreak"></span>
+                </div>
+                <span class="chat-peer-sub" id="chatPeerSub">@friend</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="chat-messages-list" id="chatMessagesList"></div>
+
+          <div class="chat-pending-media hidden" id="chatPendingMedia"></div>
+
+          <form class="chat-composer" id="chatComposerForm">
+            <button
+              type="button"
+              class="chat-attach-btn"
+              id="chatAttachBtn"
+              title="Attach a movie, game, book, or track from your catalog"
+              aria-label="Attach media"
+            >
+              📎
+            </button>
+            <input
+              type="text"
+              id="chatMessageInput"
+              class="input chat-msg-input"
+              maxlength="2000"
+              placeholder="Write a message..."
+              autocomplete="off"
+            />
+            <button type="submit" class="btn-primary chat-send-btn" id="chatSendBtn">Send</button>
+          </form>
+        </div>
       </div>
     </div>
   </section>
@@ -231,6 +309,9 @@
         <div class="profile-social-actions hidden" id="profileSocialActions">
           <button type="button" class="btn-primary social-action-btn" id="followToggleBtn">
             + Follow
+          </button>
+          <button type="button" class="btn-secondary social-action-btn hidden" id="messageProfileBtn">
+            💬 Message
           </button>
           <button type="button" class="btn-secondary social-action-btn hidden" id="compareProfileBtn">
             ⚡ Compare
@@ -385,6 +466,47 @@
   <!-- Toast notifications container -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
+  <!-- Share Media to Friend Modal -->
+  <div class="modal-backdrop hidden" id="shareChatModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>📨 Send to Friend</h2>
+        <button class="modal-close" data-close="shareChatModal">✕</button>
+      </div>
+      <div class="modal-form">
+        <div id="shareChatPreview"></div>
+        <input
+          type="text"
+          id="shareChatNote"
+          class="input full-width"
+          maxlength="300"
+          placeholder="Add a note (optional)..."
+        />
+        <div class="user-list" id="shareChatFriendsList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attach from Own Catalog Modal -->
+  <div class="modal-backdrop hidden" id="chatAttachModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>📎 Attach from Your Catalog</h2>
+        <button class="modal-close" data-close="chatAttachModal">✕</button>
+      </div>
+      <div class="modal-form">
+        <input
+          type="text"
+          id="chatAttachSearch"
+          class="input full-width"
+          placeholder="Search your movies, games, books, or music..."
+          autocomplete="off"
+        />
+        <div class="chat-attach-list" id="chatAttachList"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Profile Connections modal -->
   <div class="modal-backdrop hidden" id="connectionsModal">
     <div class="modal modal-wide">
@@ -498,7 +620,10 @@
         </div>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn-primary hidden" id="viewItemStealBtn">+ Add to my Watchlist</button>
+        <div class="modal-actions-left">
+          <button type="button" class="btn-primary hidden" id="viewItemStealBtn">+ Add to my Watchlist</button>
+          <button type="button" class="btn-secondary hidden" id="viewItemShareChatBtn">📨 Send</button>
+        </div>
         <div class="modal-actions-right">
           <button type="button" class="btn-secondary" data-close="itemViewModal">Close</button>
           <button type="button" class="btn-primary hidden" id="viewItemEditBtn">✏️ Edit</button>
@@ -701,5 +826,6 @@
   <script src="js/ui.js"></script>
   <script src="js/feed.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/chat.js"></script>
 </body>
 </html>

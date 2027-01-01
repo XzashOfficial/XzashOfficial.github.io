@@ -499,3 +499,128 @@ async function dbDeletePostComment(commentId) {
   const { error } = await sb.from("post_comments").delete().eq("id", commentId);
   if (error) throw error;
 }
+
+// --- Friends Direct Messages & Friend Streaks ---
+const MESSAGE_COLUMNS = "id, sender_id, recipient_id, body, shared_media, read_at, created_at";
+
+function sanitizeSharedMediaPayload(media) {
+  if (!media || typeof media !== "object" || !media.title) return null;
+  const cat = CATEGORY_CONFIG[media.category] ? media.category : "movies";
+  return {
+    category: cat,
+    title: String(media.title || "").trim().slice(0, 200),
+    artist: String(media.artist || "").trim().slice(0, 160),
+    subtitle: String(media.subtitle || "").trim().slice(0, 200),
+    poster: cleanHttpUrl(media.poster, 1000),
+    previewUrl: cleanHttpUrl(media.previewUrl || media.preview_url, 1000),
+    rating: Math.min(10, Math.max(0, Number(media.rating) || 0)),
+    status: STATUS_ORDER.includes(media.status) ? media.status : "none",
+  };
+}
+
+function mapMessageRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    senderId: row.sender_id,
+    recipientId: row.recipient_id,
+    body: row.body || "",
+    sharedMedia: row.shared_media || null,
+    readAt: row.read_at || null,
+    createdAt: row.created_at,
+  };
+}
+
+async function dbGetRecentMessages(userId, limit = 300) {
+  const { data, error } = await sb
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return (data || []).map(mapMessageRow);
+}
+
+async function dbGetConversation(userId, friendId, limit = 100) {
+  const { data, error } = await sb
+    .from("messages")
+    .select(MESSAGE_COLUMNS)
+    .or(
+      `and(sender_id.eq.${userId},recipient_id.eq.${friendId}),and(sender_id.eq.${friendId},recipient_id.eq.${userId})`
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) throw error;
+  return (data || []).map(mapMessageRow).reverse();
+}
+
+async function dbSendMessage(senderId, recipientId, body, sharedMedia = null) {
+  const cleanBody = String(body || "").trim().slice(0, 2000);
+  const cleanMedia = sanitizeSharedMediaPayload(sharedMedia);
+  if (!cleanBody && !cleanMedia) {
+    throw new Error("Message cannot be empty.");
+  }
+
+  const { data, error } = await sb
+    .from("messages")
+    .insert({
+      sender_id: senderId,
+      recipient_id: recipientId,
+      body: cleanBody,
+      shared_media: cleanMedia,
+    })
+    .select(MESSAGE_COLUMNS)
+    .single();
+
+  if (error) {
+    const msg = String(error.message || "").toLowerCase();
+    if (msg.includes("row-level security") || error.code === "42501") {
+      throw new Error("Only mutual friends can message each other.");
+    }
+    throw error;
+  }
+
+  return mapMessageRow(data);
+}
+
+async function dbMarkConversationRead(userId, friendId) {
+  const { error } = await sb
+    .from("messages")
+    .update({ read_at: new Date().toISOString() })
+    .eq("recipient_id", userId)
+    .eq("sender_id", friendId)
+    .is("read_at", null);
+
+  if (error) throw error;
+}
+
+async function dbDeleteMessage(messageId) {
+  const { error } = await sb.from("messages").delete().eq("id", messageId);
+  if (error) throw error;
+}
+
+async function dbGetFriendStreaks(userId) {
+  const { data, error } = await sb
+    .from("friend_streaks")
+    .select("user_a, user_b, streak_count, user_a_last_date, user_b_last_date, last_completed_date")
+    .or(`user_a.eq.${userId},user_b.eq.${userId}`);
+
+  if (error) throw error;
+
+  const map = new Map();
+  (data || []).forEach((row) => {
+    const peerId = row.user_a === userId ? row.user_b : row.user_a;
+    const myLast = row.user_a === userId ? row.user_a_last_date : row.user_b_last_date;
+    const peerLast = row.user_a === userId ? row.user_b_last_date : row.user_a_last_date;
+    map.set(peerId, {
+      count: Number(row.streak_count) || 0,
+      myLastDate: myLast || null,
+      peerLastDate: peerLast || null,
+      lastCompletedDate: row.last_completed_date || null,
+    });
+  });
+  return map;
+}
