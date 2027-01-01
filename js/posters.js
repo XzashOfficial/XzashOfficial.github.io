@@ -1,6 +1,5 @@
-// Optional: paste your free OMDb API key from https://www.omdbapi.com/apikey.aspx
-// Even without a key, Movies & TV Shows now pull Year, Genres, Overview, and real IMDb ratings/votes via Wikidata + Agregarr!
-const OMDB_API_KEY = "e95d2f75";
+// Keyed APIs (OMDb, etc.) are proxied securely via the Supabase Edge Function "media-proxy".
+// Never store private API keys in this file.
 
 function hasCyrillic(text) {
   return /[а-яё]/i.test(text);
@@ -83,7 +82,7 @@ async function fetchJsonSafe(url) {
   }
 }
 
-// JSONP helper for Apple iTunes Search API (short timeout so fallback stays snappy)
+// JSONP helper for Apple iTunes & Deezer Search APIs
 function fetchJsonp(url, timeoutMs = 3200) {
   return new Promise((resolve) => {
     const cbName = `__jsonp_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
@@ -117,6 +116,23 @@ function fetchJsonp(url, timeoutMs = 3200) {
     script.src = `${url}${sep}callback=${cbName}`;
     document.head.appendChild(script);
   });
+}
+
+// Secure server-side proxy helper (Supabase Edge Function)
+async function invokeMediaProxy(payload) {
+  if (typeof sb === "undefined") return null;
+  try {
+    const { data: sessionData } = await sb.auth.getSession();
+    if (!sessionData?.session) return null;
+
+    const { data, error } = await sb.functions.invoke("media-proxy", {
+      body: payload,
+    });
+    if (error) return null;
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 // --- IMDb Ratings API (keyless, official IMDb dataset: rating + vote count) ---
@@ -183,14 +199,13 @@ async function fetchWikidataMetadata(qid) {
   return { imdbId, year, genre };
 }
 
-// --- OMDb API (optional, if OMDB_API_KEY is set) ---
+// --- OMDb API (proxied securely via Supabase Edge Function) ---
 async function searchOmdb(query, type) {
-  if (!OMDB_API_KEY) return [];
-  const url =
-    `https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}` +
-    `&s=${encodeURIComponent(query)}&type=${type}`;
-
-  const data = await fetchJsonSafe(url);
+  const data = await invokeMediaProxy({
+    action: "omdb_search",
+    query,
+    type,
+  });
   if (!data || data.Response !== "True" || !Array.isArray(data.Search)) return [];
 
   return data.Search.slice(0, 8).map((item) => {
@@ -214,12 +229,11 @@ async function searchOmdb(query, type) {
 }
 
 async function fetchOmdbDetails(imdbId) {
-  if (!OMDB_API_KEY || !imdbId) return null;
-  const url =
-    `https://www.omdbapi.com/?apikey=${encodeURIComponent(OMDB_API_KEY)}` +
-    `&i=${encodeURIComponent(imdbId)}&plot=full`;
-
-  const data = await fetchJsonSafe(url);
+  if (!imdbId) return null;
+  const data = await invokeMediaProxy({
+    action: "omdb_details",
+    imdbId,
+  });
   if (!data || data.Response !== "True") return null;
 
   const rating =
@@ -707,10 +721,10 @@ async function searchMediaOnline(category, query) {
   let results = [];
 
   if (category === "movies") {
-    if (OMDB_API_KEY) results = await searchOmdb(clean, "movie");
+    results = await searchOmdb(clean, "movie");
     if (!results.length) results = await searchItunesMovies(clean);
   } else if (category === "series") {
-    if (OMDB_API_KEY) results = await searchOmdb(clean, "series");
+    results = await searchOmdb(clean, "series");
     if (!results.length) results = await searchTvmazeShows(clean);
   } else if (category === "games") {
     results = await searchGames(clean);
@@ -735,14 +749,12 @@ async function fetchMediaDetails(category, picked) {
   if (category === "music") {
     const merged = {};
 
-    // Fill Year & Genre for Deezer tracks from album endpoint
     if (picked.provider === "deezer" && picked.albumId) {
       const albumMeta = await fetchDeezerAlbumDetails(picked.albumId);
       if (albumMeta?.year) merged.year = albumMeta.year;
       if (albumMeta?.genre) merged.genre = albumMeta.genre;
     }
 
-    // Try fetching a short Wikipedia background summary for the song
     const wikiQuery = [picked.title, picked.artist].filter(Boolean).join(" ");
     const wiki = await fetchWikiPage(wikiQuery, "music");
     if (wiki?.description) {
@@ -785,10 +797,8 @@ async function fetchMediaDetails(category, picked) {
     };
 
     if (wd?.imdbId) {
-      if (OMDB_API_KEY) {
-        const omdb = await fetchOmdbDetails(wd.imdbId);
-        if (omdb) return { ...merged, ...omdb };
-      }
+      const omdb = await fetchOmdbDetails(wd.imdbId);
+      if (omdb) return { ...merged, ...omdb };
       const imdb = await fetchImdbRatingById(wd.imdbId);
       if (imdb) Object.assign(merged, imdb);
     }
@@ -806,10 +816,8 @@ async function fetchMediaDetails(category, picked) {
         description: picked.description || wiki.description || "",
       };
       if (wd?.imdbId) {
-        if (OMDB_API_KEY) {
-          const omdb = await fetchOmdbDetails(wd.imdbId);
-          if (omdb) return { ...merged, ...omdb };
-        }
+        const omdb = await fetchOmdbDetails(wd.imdbId);
+        if (omdb) return { ...merged, ...omdb };
         const imdb = await fetchImdbRatingById(wd.imdbId);
         if (imdb) Object.assign(merged, imdb);
       }
@@ -819,10 +827,8 @@ async function fetchMediaDetails(category, picked) {
   }
 
   if (picked.provider === "tvmaze" && picked.imdbId) {
-    if (OMDB_API_KEY) {
-      const omdb = await fetchOmdbDetails(picked.imdbId);
-      if (omdb) return omdb;
-    }
+    const omdb = await fetchOmdbDetails(picked.imdbId);
+    if (omdb) return omdb;
     const imdb = await fetchImdbRatingById(picked.imdbId);
     if (imdb) return imdb;
   }
