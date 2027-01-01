@@ -360,3 +360,142 @@ async function dbReplaceAllUserData(userId, payload) {
     if (error) throw error;
   }
 }
+
+// --- Feed, Reactions & Comments ---
+const FEED_COLUMNS =
+  "id, user_id, kind, media_item_id, category, title, artist, subtitle, poster, preview_url, rating, status, body, mood, created_at";
+
+function mapFeedPostRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: row.kind,
+    mediaItemId: row.media_item_id || null,
+    category: row.category || "",
+    title: row.title || "",
+    artist: row.artist || "",
+    subtitle: row.subtitle || "",
+    poster: row.poster || "",
+    previewUrl: row.preview_url || "",
+    rating: Number(row.rating) || 0,
+    status: STATUS_ORDER.includes(row.status) ? row.status : "none",
+    body: row.body || "",
+    mood: row.mood || "",
+    createdAt: row.created_at,
+  };
+}
+
+async function dbGetFeedPosts({ mode = "all", authorIds = [], limit = 15, before = null } = {}) {
+  let req = sb
+    .from("feed_posts")
+    .select(FEED_COLUMNS)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (mode === "following") {
+    const cleanIds = [...new Set((authorIds || []).filter(Boolean))];
+    if (!cleanIds.length) return [];
+    req = req.in("user_id", cleanIds);
+  }
+
+  if (before) {
+    req = req.lt("created_at", before);
+  }
+
+  const { data: rows, error } = await req;
+  if (error) throw error;
+  if (!rows || !rows.length) return [];
+
+  const posts = rows.map(mapFeedPostRow);
+  const postIds = posts.map((p) => p.id);
+
+  const [reactionsRes, commentsRes] = await Promise.all([
+    sb.from("post_reactions").select("post_id, user_id, emoji").in("post_id", postIds),
+    sb
+      .from("post_comments")
+      .select("id, post_id, user_id, body, created_at")
+      .in("post_id", postIds)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  const reactions = reactionsRes.data || [];
+  const comments = commentsRes.data || [];
+
+  const userIds = [
+    ...posts.map((p) => p.userId),
+    ...comments.map((c) => c.user_id),
+  ];
+  const profiles = await dbGetProfilesByIds(userIds);
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+
+  const reactionsByPost = new Map();
+  reactions.forEach((r) => {
+    if (!reactionsByPost.has(r.post_id)) reactionsByPost.set(r.post_id, []);
+    reactionsByPost.get(r.post_id).push({ userId: r.user_id, emoji: r.emoji });
+  });
+
+  const commentsByPost = new Map();
+  comments.forEach((c) => {
+    if (!commentsByPost.has(c.post_id)) commentsByPost.set(c.post_id, []);
+    commentsByPost.get(c.post_id).push({
+      id: c.id,
+      postId: c.post_id,
+      userId: c.user_id,
+      body: c.body,
+      createdAt: c.created_at,
+      author: profileMap.get(c.user_id) || null,
+    });
+  });
+
+  return posts.map((post) => ({
+    ...post,
+    author: profileMap.get(post.userId) || null,
+    reactions: reactionsByPost.get(post.id) || [],
+    comments: commentsByPost.get(post.id) || [],
+  }));
+}
+
+async function dbTogglePostReaction(postId, userId, emoji, shouldAdd) {
+  if (shouldAdd) {
+    const { error } = await sb
+      .from("post_reactions")
+      .upsert(
+        { post_id: postId, user_id: userId, emoji },
+        { onConflict: "post_id,user_id,emoji", ignoreDuplicates: true }
+      );
+    if (error) throw error;
+  } else {
+    const { error } = await sb
+      .from("post_reactions")
+      .delete()
+      .eq("post_id", postId)
+      .eq("user_id", userId)
+      .eq("emoji", emoji);
+    if (error) throw error;
+  }
+}
+
+async function dbAddPostComment(postId, userId, body) {
+  const clean = String(body || "").trim().slice(0, 400);
+  if (!clean) throw new Error("Comment cannot be empty.");
+
+  const { data, error } = await sb
+    .from("post_comments")
+    .insert({ post_id: postId, user_id: userId, body: clean })
+    .select("id, post_id, user_id, body, created_at")
+    .single();
+
+  if (error) throw error;
+  return {
+    id: data.id,
+    postId: data.post_id,
+    userId: data.user_id,
+    body: data.body,
+    createdAt: data.created_at,
+  };
+}
+
+async function dbDeletePostComment(commentId) {
+  const { error } = await sb.from("post_comments").delete().eq("id", commentId);
+  if (error) throw error;
+}

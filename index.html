@@ -3,95 +3,192 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>XzashOfficial — Profile</title>
-  <meta name="description" content="Personal catalog of movies, TV shows, games, books, music, and honest ratings." />
+  <title>Life — Social Media &amp; Activity Tracker</title>
+  <meta name="description" content="Track your movies, TV shows, games, books, music, and live digital activity with friends." />
   <meta name="theme-color" content="#0c0e14" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="XzashOfficial — Personal Media Diary" />
-  <meta property="og:description" content="Personal catalog of movies, TV shows, games, books, music, and honest ratings." />
+  <meta property="og:title" content="Life — Social Media &amp; Activity Tracker" />
+  <meta property="og:description" content="Track movies, TV shows, games, books, music, and live digital activity with friends." />
   <meta property="og:url" content="https://xzashofficial.github.io/" />
 
   <link
     rel="icon"
-    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>"
   />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- Clean top bar -->
-  <div class="top-bar">
-    <button class="top-pill-btn hidden" id="myProfileBtn" title="Back to my profile">
-      🏠 My Profile
-    </button>
-    <button class="top-pill-btn" id="openPeopleBtn" title="Find users & friends">
-      👥 People
-    </button>
-    <button class="top-pill-btn accent" id="openAuthBtn">
-      🔐 Sign In
-    </button>
-
-    <div class="settings-wrap" id="settingsWrap">
-      <button
-        type="button"
-        class="top-pill-btn icon-pill-btn settings-trigger-btn"
-        id="openSettingsBtn"
-        title="Settings"
-        aria-label="Settings"
-      >
-        ⚙️
+  <!-- App Shell Header Navigation -->
+  <header class="app-nav" id="appNav">
+    <div class="app-nav-inner">
+      <button type="button" class="brand-btn" id="brandHomeBtn" title="Life Home">
+        <span class="brand-mark">✦</span>
+        <span class="brand-name">Life</span>
       </button>
 
-      <div class="settings-popover hidden" id="settingsPopover">
-        <div class="settings-header">
-          <span>Settings</span>
-          <span class="color-save-status hidden" id="colorSaveStatus">Visible to guests</span>
-        </div>
+      <nav class="app-nav-tabs" id="appNavTabs" aria-label="Primary navigation">
+        <button type="button" class="nav-tab-btn active" data-nav-view="feed">
+          <span class="nav-tab-icon">🏠</span>
+          <span class="nav-tab-label">Feed</span>
+        </button>
+        <button type="button" class="nav-tab-btn" data-nav-view="explore">
+          <span class="nav-tab-icon">🌐</span>
+          <span class="nav-tab-label">Explore</span>
+        </button>
+        <button type="button" class="nav-tab-btn" data-nav-view="chats">
+          <span class="nav-tab-icon">💬</span>
+          <span class="nav-tab-label">Chats</span>
+        </button>
+        <button type="button" class="nav-tab-btn" data-nav-view="profile">
+          <span class="nav-tab-icon">👤</span>
+          <span class="nav-tab-label">Profile</span>
+        </button>
+      </nav>
 
-        <div class="settings-section">
-          <div class="settings-row">
-            <span>Theme</span>
-            <div class="theme-segmented" id="themeSegmented">
-              <button type="button" class="theme-seg-btn" data-theme-val="dark">🌙 Dark</button>
-              <button type="button" class="theme-seg-btn" data-theme-val="light">☀️ Light</button>
+      <div class="app-nav-right">
+        <button class="top-pill-btn accent" id="openAuthBtn">
+          🔐 Sign In
+        </button>
+
+        <div class="settings-wrap" id="settingsWrap">
+          <button
+            type="button"
+            class="top-pill-btn icon-pill-btn settings-trigger-btn"
+            id="openSettingsBtn"
+            title="Settings"
+            aria-label="Settings"
+          >
+            ⚙️
+          </button>
+
+          <div class="settings-popover hidden" id="settingsPopover">
+            <div class="settings-header">
+              <span>Settings</span>
+              <span class="color-save-status hidden" id="colorSaveStatus">Visible to guests</span>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-row">
+                <span>Theme</span>
+                <div class="theme-segmented" id="themeSegmented">
+                  <button type="button" class="theme-seg-btn" data-theme-val="dark">🌙 Dark</button>
+                  <button type="button" class="theme-seg-btn" data-theme-val="light">☀️ Light</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section hidden" id="settingsAppearanceSection">
+              <div class="settings-label">Profile Color</div>
+              <div class="color-swatches" id="colorSwatches"></div>
+
+              <div class="custom-color-row">
+                <label class="custom-color-label" title="Pick any color">
+                  <input type="color" id="customColorInput" value="#6366f1" />
+                  <span>Custom</span>
+                </label>
+                <code class="custom-color-hex" id="customColorHex">#6366F1</code>
+                <button type="button" class="btn-link" id="resetColorBtn">Reset</button>
+              </div>
+
+              <label class="neon-toggle-row">
+                <span>Neon outline</span>
+                <input type="checkbox" id="neonToggleCheckbox" checked />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+
+            <div class="settings-section settings-actions">
+              <button type="button" class="settings-menu-btn hidden" id="shareProfileBtn">
+                🔗 Share profile link
+              </button>
+              <button type="button" class="settings-menu-btn hidden" id="settingsEditProfileBtn">
+                ✏️ Edit profile &amp; Backup
+              </button>
+              <button type="button" class="settings-menu-btn danger hidden" id="logoutBtn">
+                🚪 Sign Out
+              </button>
             </div>
           </div>
         </div>
-
-        <div class="settings-section hidden" id="settingsAppearanceSection">
-          <div class="settings-label">Profile Color</div>
-          <div class="color-swatches" id="colorSwatches"></div>
-
-          <div class="custom-color-row">
-            <label class="custom-color-label" title="Pick any color">
-              <input type="color" id="customColorInput" value="#6366f1" />
-              <span>Custom</span>
-            </label>
-            <code class="custom-color-hex" id="customColorHex">#6366F1</code>
-            <button type="button" class="btn-link" id="resetColorBtn">Reset</button>
-          </div>
-
-          <label class="neon-toggle-row">
-            <span>Neon outline</span>
-            <input type="checkbox" id="neonToggleCheckbox" checked />
-            <span class="switch-slider"></span>
-          </label>
-        </div>
-
-        <div class="settings-section settings-actions">
-          <button type="button" class="settings-menu-btn hidden" id="shareProfileBtn">
-            🔗 Share profile link
-          </button>
-          <button type="button" class="settings-menu-btn hidden" id="settingsEditProfileBtn">
-            ✏️ Edit profile &amp; Backup
-          </button>
-          <button type="button" class="settings-menu-btn danger hidden" id="logoutBtn">
-            🚪 Sign Out
-          </button>
-        </div>
       </div>
     </div>
-  </div>
+  </header>
+
+  <!-- SCREEN 1: FEED (Default Home) -->
+  <section class="container feed-container hidden" id="feedView">
+    <!-- Live Discord/Spotify Friends Strip -->
+    <div class="live-strip hidden" id="liveFriendsStrip"></div>
+    <div class="live-detail-wrap hidden" id="liveFriendDetail"></div>
+
+    <!-- Guest welcome banner -->
+    <div class="feed-guest-banner hidden" id="feedGuestBanner">
+      <div class="feed-guest-text">
+        <strong>Welcome to Life</strong>
+        <span>Track what you watch, play, read &amp; listen to — and share it live with friends.</span>
+      </div>
+      <div class="feed-guest-actions">
+        <button type="button" class="btn-primary" id="feedBannerRegisterBtn">Create Account</button>
+        <button type="button" class="btn-secondary" id="feedBannerLoginBtn">Sign In</button>
+      </div>
+    </div>
+
+    <div class="feed-toolbar">
+      <div class="stats-tabs feed-mode-tabs" id="feedTabs">
+        <button type="button" class="stats-tab-btn active" data-feed-mode="all">🌐 Everyone</button>
+        <button type="button" class="stats-tab-btn hidden" data-feed-mode="following" id="feedFollowingTab">🤝 Following</button>
+      </div>
+      <button type="button" class="btn-primary hidden" id="feedQuickAddBtn">+ Log Media</button>
+    </div>
+
+    <div class="feed-list" id="feedList"></div>
+
+    <div class="empty-state hidden" id="feedEmptyState">
+      <div class="empty-icon">✨</div>
+      <h3 id="feedEmptyTitle">No activity yet</h3>
+      <p id="feedEmptyText">Log a movie, game, book, or track to start the feed.</p>
+    </div>
+
+    <div class="feed-load-more hidden" id="feedLoadMoreWrap">
+      <button type="button" class="btn-secondary" id="feedLoadMoreBtn">Load more</button>
+    </div>
+  </section>
+
+  <!-- SCREEN 2: EXPLORE PEOPLE -->
+  <section class="container explore-container hidden" id="exploreView">
+    <div class="view-head">
+      <h1>Explore People</h1>
+      <p>Discover profiles, compare tastes, and follow friends to build your feed.</p>
+    </div>
+
+    <div class="stats-tabs" id="exploreTabs">
+      <button type="button" class="stats-tab-btn active" data-explore-tab="all">🌐 All Users</button>
+      <button type="button" class="stats-tab-btn hidden" data-explore-tab="friends" id="exploreFriendsTab">🤝 Friends</button>
+      <button type="button" class="stats-tab-btn hidden" data-explore-tab="following" id="exploreFollowingTab">⭐ Following</button>
+    </div>
+
+    <input
+      type="text"
+      id="exploreSearchInput"
+      class="input full-width people-search-input"
+      placeholder="Search by username or display name..."
+      autocomplete="off"
+    />
+
+    <div class="user-list explore-user-list" id="exploreList"></div>
+  </section>
+
+  <!-- SCREEN 3: CHATS (Preview placeholder for Stage 3) -->
+  <section class="container hidden" id="chatsView">
+    <div class="center-card">
+      <div class="empty-icon">💬</div>
+      <h2>Friends Chat</h2>
+      <p>Direct messaging with mutual friends, shared movie &amp; music cards, and friend streaks is arriving in the next update.</p>
+      <div class="center-card-actions">
+        <button type="button" class="btn-primary" id="chatsExploreBtn">Find Friends in Explore</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Loading / error / welcome screen -->
   <div class="container hidden" id="statusView">
@@ -103,7 +200,7 @@
     </div>
   </div>
 
-  <!-- Main profile interface -->
+  <!-- SCREEN 4: PROFILE INTERFACE -->
   <div class="container hidden" id="profileApp">
     <header class="profile-header">
       <div class="avatar-wrap">
@@ -112,14 +209,13 @@
       </div>
 
       <div class="profile-identity">
-        <h1 class="profile-name" id="profileName">XzashOfficial</h1>
+        <h1 class="profile-name" id="profileName">Life User</h1>
         <div class="profile-handle-row">
-          <span class="profile-handle" id="profileHandle">@xzashofficial</span>
+          <span class="profile-handle" id="profileHandle">@user</span>
           <span class="presence-label hidden" id="profilePresenceLabel"></span>
         </div>
         <p class="profile-bio" id="profileBio">Personal catalog of movies, games, TV shows, and honest ratings</p>
 
-        <!-- Social counters: Friends & Followers -->
         <div class="profile-social-stats" id="profileSocialStats">
           <button type="button" class="social-stat-btn" id="friendsCountBtn" title="View mutual friends">
             <strong id="friendsCountVal">0</strong>
@@ -132,7 +228,6 @@
           </button>
         </div>
 
-        <!-- Follow / Mutual Friend + Compare buttons (shown when viewing another user) -->
         <div class="profile-social-actions hidden" id="profileSocialActions">
           <button type="button" class="btn-primary social-action-btn" id="followToggleBtn">
             + Follow
@@ -144,7 +239,7 @@
       </div>
     </header>
 
-    <!-- Live Discord Activity bar (Spotify + Games + Browser/Movies via PreMiD) -->
+    <!-- Live Discord Activity bar -->
     <section class="live-activity-bar hidden" id="liveActivityBar" aria-label="Live activity"></section>
 
     <div class="migration-banner hidden" id="migrationBanner">
@@ -287,31 +382,8 @@
     </button>
   </div>
 
-  <!-- People / User Search modal -->
-  <div class="modal-backdrop hidden" id="peopleModal">
-    <div class="modal modal-wide">
-      <div class="modal-header">
-        <h2>👥 People</h2>
-        <button class="modal-close" data-close="peopleModal">✕</button>
-      </div>
-
-      <div class="stats-tabs" id="peopleTabs">
-        <button type="button" class="stats-tab-btn active" data-people-tab="all">🌐 All Users</button>
-        <button type="button" class="stats-tab-btn hidden" data-people-tab="friends" id="peopleFriendsTab">🤝 Friends</button>
-        <button type="button" class="stats-tab-btn hidden" data-people-tab="following" id="peopleFollowingTab">⭐ Following</button>
-      </div>
-
-      <input
-        type="text"
-        id="peopleSearchInput"
-        class="input full-width people-search-input"
-        placeholder="Search by username or display name..."
-        autocomplete="off"
-      />
-
-      <div class="user-list" id="peopleList"></div>
-    </div>
-  </div>
+  <!-- Toast notifications container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <!-- Profile Connections modal -->
   <div class="modal-backdrop hidden" id="connectionsModal">
@@ -335,7 +407,7 @@
   <div class="modal-backdrop hidden" id="authModal">
     <div class="modal">
       <div class="modal-header">
-        <h2 id="authModalTitle">Sign In</h2>
+        <h2 id="authModalTitle">Sign In to Life</h2>
         <button class="modal-close" data-close="authModal">✕</button>
       </div>
 
@@ -520,7 +592,7 @@
     </div>
   </div>
 
-  <!-- Profile settings modal (with custom avatar + Discord Live Activity ID) -->
+  <!-- Profile settings modal -->
   <div class="modal-backdrop hidden" id="profileModal">
     <div class="modal">
       <div class="modal-header">
@@ -626,6 +698,8 @@
   <script src="js/posters.js"></script>
   <script src="js/supabase.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/feed.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

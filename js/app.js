@@ -13,17 +13,19 @@ let viewedFollowGraph = { followerIds: [], followingIds: [], friendIds: [] };
 let myFollowingSet = new Set();
 let myFollowerSet = new Set();
 
+let activeView = "feed"; // "feed" | "explore" | "chats" | "profile"
 let activeTab = "movies";
 let activeStatusFilter = "all";
 let statsViewMode = "current";
 let authMode = "login";
 let activeViewItem = null;
-let peopleTab = "all";
 let connectionsTab = "friends";
-let peopleSearchTimer = null;
+
+// Avatar upload state (Supabase Storage)
 let profileModalAvatarUrl = "";
 let profileModalAvatarBlob = null;
 let profileModalAvatarPreviewUrl = "";
+
 const inFlightPosterIds = new Set();
 
 // Live lookup & read-only media metadata draft for Add/Edit modal
@@ -66,10 +68,16 @@ function createEmptyDraft() {
   };
 }
 
-// Top bar & unified Settings popover
-const myProfileBtn = document.getElementById("myProfileBtn");
-const openPeopleBtn = document.getElementById("openPeopleBtn");
+// App Shell & Navigation elements
+const brandHomeBtn = document.getElementById("brandHomeBtn");
+const appNavTabs = document.getElementById("appNavTabs");
+const feedView = document.getElementById("feedView");
+const exploreView = document.getElementById("exploreView");
+const chatsView = document.getElementById("chatsView");
+const chatsExploreBtn = document.getElementById("chatsExploreBtn");
 const openAuthBtn = document.getElementById("openAuthBtn");
+
+// Unified Settings popover
 const settingsWrap = document.getElementById("settingsWrap");
 const openSettingsBtn = document.getElementById("openSettingsBtn");
 const settingsPopover = document.getElementById("settingsPopover");
@@ -149,14 +157,7 @@ const miniPlayerMuteBtn = document.getElementById("miniPlayerMuteBtn");
 const miniPlayerVolume = document.getElementById("miniPlayerVolume");
 const miniPlayerCloseBtn = document.getElementById("miniPlayerCloseBtn");
 
-// People & Connections modals
-const peopleModal = document.getElementById("peopleModal");
-const peopleTabs = document.getElementById("peopleTabs");
-const peopleFriendsTab = document.getElementById("peopleFriendsTab");
-const peopleFollowingTab = document.getElementById("peopleFollowingTab");
-const peopleSearchInput = document.getElementById("peopleSearchInput");
-const peopleList = document.getElementById("peopleList");
-
+// Connections modal
 const connectionsModal = document.getElementById("connectionsModal");
 const connectionsModalTitle = document.getElementById("connectionsModalTitle");
 const connectionsTabs = document.getElementById("connectionsTabs");
@@ -479,7 +480,7 @@ async function resolveSpotifyTrackOnline(spotify) {
   const songLower = spotify.song.toLowerCase();
   const artistLower = primaryArtist.toLowerCase();
 
-  let best =
+  const best =
     results.find(
       (r) =>
         isSafeUrl(r.previewUrl) &&
@@ -529,7 +530,7 @@ function renderViewedPresence() {
   clearInterval(lanyardTickerTimer);
   lanyardTickerTimer = null;
 
-  if (!viewedProfile?.discordId || !viewedPresence) {
+  if (!viewedProfile?.discordId || !viewedPresence || activeView !== "profile") {
     profilePresenceDot.classList.add("hidden");
     profilePresenceLabel.classList.add("hidden");
     liveActivityBar.classList.add("hidden");
@@ -611,7 +612,6 @@ function renderViewedPresence() {
     `);
   }
 
-  // Games, apps & browser/movies (PreMiD sends type 3 Watching / type 0 Playing / etc.)
   const otherActivities = getRelevantDiscordActivities(viewedPresence).slice(0, 2);
   otherActivities.forEach((act) => {
     const kind = getActivityKindMeta(act);
@@ -858,7 +858,7 @@ function syncAudioButtonsUI() {
   const activeKey = playingTrack?.key || "";
   const isPlaying = Boolean(activeKey && !previewAudio.paused);
 
-  itemsGrid.querySelectorAll("[data-preview-key]").forEach((btn) => {
+  document.querySelectorAll("[data-preview-key]").forEach((btn) => {
     const match = isPlaying && btn.dataset.previewKey === activeKey;
     btn.classList.toggle("is-playing", match);
     btn.textContent = match ? "⏸" : "▶";
@@ -877,7 +877,6 @@ function syncAudioButtonsUI() {
     modalPlayBtn.textContent = match ? "⏸ Pause preview" : "▶ Play 30s preview";
   }
 
-  // Sync live Spotify preview button if present
   const livePreviewBtn = document.getElementById("liveSpotifyPreviewBtn");
   const liveTrackId = viewedPresence?.listening_to_spotify
     ? viewedPresence.spotify?.track_id || viewedPresence.spotify?.song || ""
@@ -1173,20 +1172,6 @@ function getRequestedUsernameFromUrl() {
   return normalizeUsername(params.get("u") || "");
 }
 
-function setUrlUsername(username, replace = false) {
-  const url = new URL(window.location.href);
-  if (username) {
-    url.searchParams.set("u", username);
-  } else {
-    url.searchParams.delete("u");
-  }
-  if (replace) {
-    history.replaceState({}, "", url);
-  } else {
-    history.pushState({}, "", url);
-  }
-}
-
 function getNextStatus(current) {
   const idx = STATUS_ORDER.indexOf(current);
   return STATUS_ORDER[(idx + 1) % STATUS_ORDER.length];
@@ -1221,8 +1206,15 @@ function closeStatusMenu() {
   statusSelectTrigger.setAttribute("aria-expanded", "false");
 }
 
+// --- App Shell Router & Views ---
+function hideAllViews() {
+  [feedView, exploreView, chatsView, statusView, profileApp].forEach((el) =>
+    el.classList.add("hidden")
+  );
+}
+
 function showStatusScreen(icon, title, text, buttonsHtml = "") {
-  profileApp.classList.add("hidden");
+  hideAllViews();
   statusView.classList.remove("hidden");
   statusViewIcon.textContent = icon;
   statusViewTitle.textContent = title;
@@ -1231,8 +1223,118 @@ function showStatusScreen(icon, title, text, buttonsHtml = "") {
 }
 
 function showProfileScreen() {
-  statusView.classList.add("hidden");
+  hideAllViews();
   profileApp.classList.remove("hidden");
+}
+
+function setAppRouteUrl(view, username = "", replace = false) {
+  const url = new URL(window.location.href);
+  if (view === "profile" && username) {
+    url.searchParams.set("u", username);
+    url.hash = "";
+  } else {
+    url.searchParams.delete("u");
+    url.hash = view === "feed" ? "" : `#${view}`;
+  }
+  if (replace) history.replaceState({}, "", url);
+  else history.pushState({}, "", url);
+}
+
+function updateTopBar() {
+  const isProfileView = activeView === "profile";
+  const hasShareTarget = Boolean(
+    (isProfileView && viewedProfile) || currentUserProfile
+  );
+  const canEditAppearance = Boolean(isOwner && isProfileView);
+
+  shareProfileBtn.classList.toggle("hidden", !hasShareTarget);
+  settingsAppearanceSection.classList.toggle("hidden", !canEditAppearance);
+  settingsEditProfileBtn.classList.toggle("hidden", !currentUserProfile);
+  colorSaveStatus.classList.toggle("hidden", !canEditAppearance);
+
+  appNavTabs.querySelectorAll("[data-nav-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.navView === activeView);
+  });
+
+  const isSignedIn = Boolean(currentUser && currentUserProfile);
+  if (isSignedIn) {
+    openAuthBtn.classList.add("hidden");
+    logoutBtn.classList.remove("hidden");
+    logoutBtn.textContent = `🚪 Sign Out (@${currentUserProfile.username})`;
+  } else {
+    openAuthBtn.classList.remove("hidden");
+    logoutBtn.classList.add("hidden");
+  }
+
+  if (typeof syncFeedAuthUI === "function") {
+    syncFeedAuthUI();
+  }
+}
+
+async function openUserProfile(username, { replaceUrl = false } = {}) {
+  const clean = normalizeUsername(username);
+  if (!clean) return;
+  activeView = "profile";
+  setAppRouteUrl("profile", clean, replaceUrl);
+  updateTopBar();
+  await loadProfileView(clean);
+}
+
+async function navigateTo(view, { username = "", replaceUrl = false } = {}) {
+  if (view === "profile") {
+    const target = normalizeUsername(username) || currentUserProfile?.username || "";
+    if (!target) {
+      openAuthModal("login");
+      return;
+    }
+    await openUserProfile(target, { replaceUrl });
+    return;
+  }
+
+  disconnectLanyard();
+  activeView = view;
+  setAppRouteUrl(view, "", replaceUrl);
+  hideAllViews();
+
+  if (currentUserProfile) {
+    applyProfileAppearance(currentUserProfile.accentColor, currentUserProfile.neonEnabled);
+  } else {
+    applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
+  }
+
+  if (view === "feed") {
+    document.title = "Life — Feed";
+    feedView.classList.remove("hidden");
+    updateTopBar();
+    await loadFeedView(false);
+  } else if (view === "explore") {
+    document.title = "Life — Explore";
+    exploreView.classList.remove("hidden");
+    updateTopBar();
+    await loadExploreView();
+  } else if (view === "chats") {
+    document.title = "Life — Chats";
+    chatsView.classList.remove("hidden");
+    updateTopBar();
+  }
+}
+
+async function resolveCurrentRoute(replaceUrl = true) {
+  const urlUser = getRequestedUsernameFromUrl();
+  if (urlUser) {
+    await openUserProfile(urlUser, { replaceUrl });
+    return;
+  }
+  const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+  if (hash === "explore" || hash === "chats") {
+    await navigateTo(hash, { replaceUrl });
+    return;
+  }
+  if (hash === "profile" && currentUserProfile) {
+    await openUserProfile(currentUserProfile.username, { replaceUrl });
+    return;
+  }
+  await navigateTo("feed", { replaceUrl });
 }
 
 // --- Social Graph Helpers ---
@@ -1254,7 +1356,7 @@ async function refreshMySocialGraph() {
 
 async function ensureMyCatalogLoaded() {
   if (!currentUser) return null;
-  if (isOwner) {
+  if (isOwner && viewedProfile?.id === currentUser.id) {
     myCatalog = catalog;
     return myCatalog;
   }
@@ -1337,29 +1439,6 @@ function renderProfileSocialUI() {
   }
 
   compareProfileBtn.classList.remove("hidden");
-}
-
-function updateTopBar() {
-  const hasViewed = Boolean(viewedProfile);
-  shareProfileBtn.classList.toggle("hidden", !hasViewed);
-  settingsAppearanceSection.classList.toggle("hidden", !isOwner);
-  settingsEditProfileBtn.classList.toggle("hidden", !isOwner);
-  colorSaveStatus.classList.toggle("hidden", !isOwner);
-
-  const isSignedIn = Boolean(currentUser && currentUserProfile);
-  peopleFriendsTab.classList.toggle("hidden", !isSignedIn);
-  peopleFollowingTab.classList.toggle("hidden", !isSignedIn);
-
-  if (isSignedIn) {
-    openAuthBtn.classList.add("hidden");
-    logoutBtn.classList.remove("hidden");
-    logoutBtn.textContent = `🚪 Sign Out (@${currentUserProfile.username})`;
-    myProfileBtn.classList.toggle("hidden", isOwner);
-  } else {
-    openAuthBtn.classList.remove("hidden");
-    logoutBtn.classList.add("hidden");
-    myProfileBtn.classList.add("hidden");
-  }
 }
 
 function updateMigrationBanner() {
@@ -1537,7 +1616,7 @@ function renderProfile() {
 
   applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
 
-  document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Profile`;
+  document.title = `${viewedProfile.name} (@${viewedProfile.username}) — Life`;
   const hasPhoto = isSafeAvatarUrl(viewedProfile.avatarUrl);
   avatarBtn.classList.toggle("has-photo", hasPhoto);
   avatarBtn.innerHTML = renderAvatarHtml(viewedProfile);
@@ -1809,7 +1888,7 @@ async function hydrateMissingPosters(category, items) {
       markPosterFailed(item.id, item.title);
     }
 
-    if (activeTab === category) {
+    if (activeTab === category && activeView === "profile") {
       const card = itemsGrid.querySelector(`.media-card[data-id="${CSS.escape(item.id)}"]`);
       const wrap = card?.querySelector(".poster-wrap");
       if (wrap) {
@@ -1836,7 +1915,7 @@ function renderActiveView() {
   renderCatalog();
 }
 
-// --- User List Renderer (People & Friends with live presence dots & activity) ---
+// --- User List Renderer (Explore & Connections with live presence dots & activity) ---
 function renderUserListInto(containerEl, profiles, emptyText) {
   if (!profiles.length) {
     containerEl.innerHTML = `<div class="list-empty-msg">${escapeHtml(emptyText)}</div>`;
@@ -1890,54 +1969,6 @@ function renderUserListInto(containerEl, profiles, emptyText) {
     .join("");
 
   hydrateUserListPresence(containerEl, profiles);
-}
-
-async function loadPeopleList() {
-  peopleList.innerHTML = `<div class="list-empty-msg">Loading users...</div>`;
-  const query = peopleSearchInput.value.trim().toLowerCase();
-
-  try {
-    let profiles = [];
-    if (peopleTab === "friends" && currentUser) {
-      const friendIds = [...myFollowingSet].filter((id) => myFollowerSet.has(id));
-      profiles = await dbGetProfilesByIds(friendIds);
-    } else if (peopleTab === "following" && currentUser) {
-      profiles = await dbGetProfilesByIds([...myFollowingSet]);
-    } else {
-      profiles = await dbSearchProfiles(query, 50);
-    }
-
-    if (query && peopleTab !== "all") {
-      profiles = profiles.filter(
-        (p) =>
-          p.username.toLowerCase().includes(query) ||
-          (p.name || "").toLowerCase().includes(query)
-      );
-    }
-
-    profiles.sort((a, b) => a.username.localeCompare(b.username));
-    const emptyMsg =
-      peopleTab === "friends"
-        ? "No mutual friends yet. Follow someone who follows you back!"
-        : peopleTab === "following"
-        ? "You're not following anyone yet."
-        : "No matching users found.";
-
-    renderUserListInto(peopleList, profiles, emptyMsg);
-  } catch {
-    peopleList.innerHTML = `<div class="list-empty-msg">Failed to load users.</div>`;
-  }
-}
-
-function openPeopleModal(tab = "all") {
-  peopleTab = currentUser ? tab : "all";
-  peopleSearchInput.value = "";
-  peopleTabs.querySelectorAll("[data-people-tab]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.peopleTab === peopleTab);
-  });
-  openModal(peopleModal);
-  loadPeopleList();
-  setTimeout(() => peopleSearchInput.focus(), 50);
 }
 
 async function loadConnectionsList() {
@@ -2619,13 +2650,14 @@ function updateProfileModalAvatarPreview() {
 }
 
 function openProfileModal() {
-  if (!isOwner || !viewedProfile) return;
+  const target = isOwner && viewedProfile ? viewedProfile : currentUserProfile;
+  if (!currentUser || !target) return;
   clearPendingAvatarPreview();
-  profileModalAvatarUrl = viewedProfile.avatarUrl || "";
-  inputAvatar.value = viewedProfile.avatar;
-  inputName.value = viewedProfile.name;
-  inputBio.value = viewedProfile.bio;
-  inputDiscordId.value = viewedProfile.discordId || "";
+  profileModalAvatarUrl = target.avatarUrl || "";
+  inputAvatar.value = target.avatar;
+  inputName.value = target.name;
+  inputBio.value = target.bio;
+  inputDiscordId.value = target.discordId || "";
   updateProfileModalAvatarPreview();
   openModal(profileModal);
 }
@@ -2639,12 +2671,12 @@ function setAuthMode(mode) {
   });
 
   if (mode === "register") {
-    authModalTitle.textContent = "Create Profile";
+    authModalTitle.textContent = "Join Life";
     authDisplayNameField.classList.remove("hidden");
     authPasswordInput.autocomplete = "new-password";
     authSubmitBtn.textContent = "Sign Up";
   } else {
-    authModalTitle.textContent = "Sign In";
+    authModalTitle.textContent = "Sign In to Life";
     authDisplayNameField.classList.add("hidden");
     authPasswordInput.autocomplete = "current-password";
     authSubmitBtn.textContent = "Sign In";
@@ -2677,10 +2709,10 @@ async function loadProfileView(targetUsername = "") {
         showStatusScreen(
           "🔎",
           `Profile @${requested} not found`,
-          "Check the link or create your own media profile.",
+          "Check the link or explore active profiles on Life.",
           `
-            <button type="button" class="btn-primary" id="statusRegisterBtn">Create Account</button>
-            <button type="button" class="btn-secondary" id="statusHomeBtn">Go Home</button>
+            <button type="button" class="btn-primary" id="statusHomeBtn">Back to Feed</button>
+            <button type="button" class="btn-secondary" id="statusRegisterBtn">Create Account</button>
           `
         );
         return;
@@ -2688,23 +2720,8 @@ async function loadProfileView(targetUsername = "") {
     } else if (currentUserProfile) {
       loadedProfile = currentUserProfile;
     } else {
-      loadedProfile = await dbGetProfileByUsername(DEFAULT_FEATURED_USERNAME);
-      if (!loadedProfile) {
-        viewedProfile = null;
-        isOwner = false;
-        applyProfileAppearance(DEFAULT_ACCENT_COLOR, true);
-        updateTopBar();
-        showStatusScreen(
-          "🎬",
-          "Welcome!",
-          `Register the first profile (e.g. @${DEFAULT_FEATURED_USERNAME}) to launch your cloud media diary.`,
-          `
-            <button type="button" class="btn-primary" id="statusRegisterBtn">Create Profile</button>
-            <button type="button" class="btn-secondary" id="statusLoginBtn">Sign In</button>
-          `
-        );
-        return;
-      }
+      await navigateTo("feed", { replaceUrl: true });
+      return;
     }
 
     const [userData, followGraph] = await Promise.all([
@@ -2763,38 +2780,48 @@ async function initApp() {
   }
 
   updateTopBar();
-  const urlUser = getRequestedUsernameFromUrl();
-  await loadProfileView(urlUser);
+  await resolveCurrentRoute(true);
 }
 
 // --- JSON Export / Import ---
-function exportBackup() {
-  if (!viewedProfile) return;
-  const payload = {
-    version: 8,
-    exportedAt: new Date().toISOString(),
-    profile: viewedProfile,
-    catalog,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const dateStamp = new Date().toISOString().slice(0, 10);
+async function exportBackup() {
+  const targetProfile =
+    activeView === "profile" && isOwner && viewedProfile
+      ? viewedProfile
+      : currentUserProfile;
+  if (!targetProfile) return;
 
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${viewedProfile.username}-backup-${dateStamp}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
+  try {
+    const targetCatalog = await ensureMyCatalogLoaded();
+    const payload = {
+      version: 9,
+      exportedAt: new Date().toISOString(),
+      profile: targetProfile,
+      catalog: targetCatalog || catalog,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${targetProfile.username}-backup-${dateStamp}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast("Backup exported!", "success");
+  } catch {
+    showToast("Failed to export backup.", "error");
+  }
 }
 
 async function importBackupFile(file) {
-  if (!isOwner || !currentUser) return;
+  if (!currentUser || !currentUserProfile) return;
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
 
     if (!parsed || typeof parsed !== "object" || (!parsed.catalog && !parsed.profile)) {
-      alert("This file does not look like a valid backup for this site.");
+      showToast("This file does not look like a valid backup.", "error");
       return;
     }
 
@@ -2807,12 +2834,17 @@ async function importBackupFile(file) {
     await dbReplaceAllUserData(currentUser.id, parsed);
     currentUserProfile = await dbGetProfileById(currentUser.id);
     myCatalog = null;
-    await loadProfileView(currentUserProfile.username);
 
     closeModal(profileModal);
-    alert("Data successfully imported to the cloud!");
+    showToast("Data imported to the cloud!", "success");
+
+    if (activeView === "profile" && isOwner) {
+      await loadProfileView(currentUserProfile.username);
+    } else if (activeView === "feed") {
+      await loadFeedView(false);
+    }
   } catch (err) {
-    alert(err?.message || "Failed to import file.");
+    showToast(err?.message || "Failed to import file.", "error");
   } finally {
     importDataBtn.disabled = false;
     importDataBtn.textContent = "⬆️ Import JSON";
@@ -2908,30 +2940,23 @@ liveActivityBar.addEventListener("click", async (e) => {
         renderActiveView();
       }
       addBtn.textContent = "✓ Added to Music";
+      showToast(`Added "${spotify.song}" to your Music`, "success");
     } catch (err) {
       addBtn.disabled = false;
       addBtn.textContent = "+ Music";
-      alert(err?.message || "Failed to add track.");
+      showToast(err?.message || "Failed to add track.", "error");
     }
   }
 });
 
-// --- Social Events (People, Connections, Follow, Compare, Steal) ---
-openPeopleBtn.addEventListener("click", () => openPeopleModal("all"));
+// --- Navigation & Social Events ---
+brandHomeBtn.addEventListener("click", () => navigateTo("feed"));
+chatsExploreBtn.addEventListener("click", () => navigateTo("explore"));
 
-peopleTabs.addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-people-tab]");
+appNavTabs.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-nav-view]");
   if (!btn) return;
-  peopleTab = btn.dataset.peopleTab;
-  peopleTabs.querySelectorAll("[data-people-tab]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.peopleTab === peopleTab);
-  });
-  loadPeopleList();
-});
-
-peopleSearchInput.addEventListener("input", () => {
-  clearTimeout(peopleSearchTimer);
-  peopleSearchTimer = setTimeout(loadPeopleList, 250);
+  navigateTo(btn.dataset.navView);
 });
 
 friendsCountBtn.addEventListener("click", () => openConnectionsModal("friends"));
@@ -2951,10 +2976,10 @@ async function handleUserListClick(e, sourceModal) {
     followBtn.disabled = true;
     try {
       await toggleFollowForUser(targetId);
-      if (sourceModal === "people") await loadPeopleList();
+      if (sourceModal === "explore") await loadExploreView();
       if (sourceModal === "connections") await loadConnectionsList();
     } catch (err) {
-      alert(err?.message || "Could not update follow status.");
+      showToast(err?.message || "Could not update follow status.", "error");
     } finally {
       followBtn.disabled = false;
     }
@@ -2964,14 +2989,11 @@ async function handleUserListClick(e, sourceModal) {
   const visitBtn = e.target.closest("[data-visit-username]");
   if (visitBtn) {
     const username = visitBtn.dataset.visitUsername;
-    closeModal(peopleModal);
     closeModal(connectionsModal);
-    setUrlUsername(username);
-    await loadProfileView(username);
+    await openUserProfile(username);
   }
 }
 
-peopleList.addEventListener("click", (e) => handleUserListClick(e, "people"));
 connectionsList.addEventListener("click", (e) => handleUserListClick(e, "connections"));
 
 followToggleBtn.addEventListener("click", async () => {
@@ -2984,7 +3006,7 @@ followToggleBtn.addEventListener("click", async () => {
   try {
     await toggleFollowForUser(viewedProfile.id);
   } catch (err) {
-    alert(err?.message || "Could not update follow status.");
+    showToast(err?.message || "Could not update follow status.", "error");
   } finally {
     followToggleBtn.disabled = false;
   }
@@ -3036,13 +3058,14 @@ viewItemStealBtn.addEventListener("click", async () => {
     const planLabel = CATEGORY_CONFIG[activeTab].statuses.plan;
     viewItemStealBtn.className = "btn-secondary";
     viewItemStealBtn.textContent = `✓ Added to ${planLabel}`;
+    showToast(`Added "${activeViewItem.title}" to ${planLabel}`, "success");
   } catch (err) {
     viewItemStealBtn.disabled = false;
-    alert(err?.message || "Failed to add item to your catalog.");
+    showToast(err?.message || "Failed to add item to your catalog.", "error");
   }
 });
 
-// --- Avatar Photo Upload events ---
+// --- Avatar Photo Upload events (Supabase Storage) ---
 uploadAvatarBtn.addEventListener("click", () => avatarFileInput.click());
 
 avatarFileInput.addEventListener("change", async () => {
@@ -3051,11 +3074,11 @@ avatarFileInput.addEventListener("change", async () => {
   if (!file) return;
 
   if (!file.type.startsWith("image/")) {
-    alert("Please choose an image file (JPG, PNG, WebP).");
+    showToast("Please choose an image file (JPG, PNG, WebP).", "error");
     return;
   }
   if (file.size > 8 * 1024 * 1024) {
-    alert("Image is too large (max 8 MB).");
+    showToast("Image is too large (max 8 MB).", "error");
     return;
   }
 
@@ -3068,7 +3091,7 @@ avatarFileInput.addEventListener("change", async () => {
     profileModalAvatarPreviewUrl = URL.createObjectURL(blob);
     updateProfileModalAvatarPreview();
   } catch (err) {
-    alert(err?.message || "Could not process this image.");
+    showToast(err?.message || "Could not process this image.", "error");
   } finally {
     uploadAvatarBtn.disabled = false;
     uploadAvatarBtn.textContent = "📷 Upload photo";
@@ -3172,8 +3195,10 @@ themeSegmented.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-theme-val]");
   if (!btn) return;
   applyTheme(btn.dataset.themeVal);
-  if (viewedProfile) {
-    applyProfileAppearance(viewedProfile.accentColor, viewedProfile.neonEnabled);
+  const styleSource =
+    activeView === "profile" && viewedProfile ? viewedProfile : currentUserProfile;
+  if (styleSource) {
+    applyProfileAppearance(styleSource.accentColor, styleSource.neonEnabled);
   }
 });
 
@@ -3215,14 +3240,12 @@ settingsEditProfileBtn.addEventListener("click", () => {
 });
 
 shareProfileBtn.addEventListener("click", async () => {
-  if (!viewedProfile) return;
-  const shareUrl = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(viewedProfile.username)}`;
+  const target = activeView === "profile" && viewedProfile ? viewedProfile : currentUserProfile;
+  if (!target) return;
+  const shareUrl = `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(target.username)}`;
   try {
     await navigator.clipboard.writeText(shareUrl);
-    shareProfileBtn.textContent = "✓ Link copied";
-    setTimeout(() => {
-      shareProfileBtn.textContent = "🔗 Share profile link";
-    }, 1800);
+    showToast("Profile link copied!", "success");
   } catch {
     prompt("Copy profile link:", shareUrl);
   }
@@ -3238,14 +3261,15 @@ logoutBtn.addEventListener("click", async () => {
     myFollowingSet = new Set();
     myFollowerSet = new Set();
     isOwner = false;
-    if (viewedProfile) {
+    showToast("Signed out.", "info");
+    if (activeView === "profile" && viewedProfile) {
       renderProfile();
       renderActiveView();
     } else {
-      await loadProfileView("");
+      await navigateTo("feed");
     }
   } catch (err) {
-    alert(err.message);
+    showToast(err.message, "error");
   }
 });
 
@@ -3281,20 +3305,11 @@ document.addEventListener("click", (e) => {
 statusViewActions.addEventListener("click", (e) => {
   if (e.target.id === "statusRegisterBtn") openAuthModal("register");
   if (e.target.id === "statusLoginBtn") openAuthModal("login");
-  if (e.target.id === "statusRetryBtn") loadProfileView(getRequestedUsernameFromUrl());
-  if (e.target.id === "statusHomeBtn") {
-    setUrlUsername("");
-    loadProfileView("");
-  }
+  if (e.target.id === "statusRetryBtn") resolveCurrentRoute(true);
+  if (e.target.id === "statusHomeBtn") navigateTo("feed");
 });
 
 openAuthBtn.addEventListener("click", () => openAuthModal("login"));
-
-myProfileBtn.addEventListener("click", () => {
-  if (!currentUserProfile) return;
-  setUrlUsername(currentUserProfile.username);
-  loadProfileView(currentUserProfile.username);
-});
 
 authTabs.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-auth-mode]");
@@ -3323,8 +3338,12 @@ authForm.addEventListener("submit", async (e) => {
     await refreshMySocialGraph();
     closeModal(authModal);
 
-    setUrlUsername(currentUserProfile.username);
-    await loadProfileView(currentUserProfile.username);
+    showToast(`Welcome, ${currentUserProfile.name}!`, "success");
+    if (activeView === "profile" && viewedProfile) {
+      await loadProfileView(viewedProfile.username);
+    } else {
+      await navigateTo("feed");
+    }
   } catch (err) {
     authError.textContent = err.message;
     authError.classList.remove("hidden");
@@ -3345,9 +3364,10 @@ migrateLocalBtn.addEventListener("click", async () => {
     localStorage.setItem(STORAGE_KEYS.migrationDismissed, "1");
     currentUserProfile = await dbGetProfileById(currentUser.id);
     myCatalog = null;
+    showToast("Local entries migrated!", "success");
     await loadProfileView(currentUserProfile.username);
   } catch (err) {
-    alert(err?.message || "Failed to migrate data.");
+    showToast(err?.message || "Failed to migrate data.", "error");
   } finally {
     migrateLocalBtn.disabled = false;
     migrateLocalBtn.textContent = "☁️ Migrate";
@@ -3414,7 +3434,7 @@ itemsGrid.addEventListener("click", async (e) => {
       item.status = prevStatus;
       renderQuickStats();
       renderCatalog();
-      alert("Failed to save status to the cloud.");
+      showToast("Failed to save status to the cloud.", "error");
     }
     return;
   }
@@ -3475,10 +3495,12 @@ itemForm.addEventListener("submit", async (e) => {
       catalog[activeTab] = catalog[activeTab].map((m) => (m.id === id ? updated : m));
       if (payload.poster) clearPosterFailed(id);
       else markPosterFailed(id, payload.title);
+      showToast("Entry updated!", "success");
     } else {
       const created = await dbCreateMediaItem(currentUser.id, activeTab, payload);
       catalog[activeTab].unshift(created);
       if (!payload.poster) markPosterFailed(created.id, payload.title);
+      showToast(`Added "${created.title}"!`, "success");
     }
 
     if (isOwner) myCatalog = catalog;
@@ -3486,7 +3508,7 @@ itemForm.addEventListener("submit", async (e) => {
     renderActiveView();
     closeModal(itemModal);
   } catch (err) {
-    alert(err?.message || "Failed to save entry.");
+    showToast(err?.message || "Failed to save entry.", "error");
   } finally {
     saveItemBtn.disabled = false;
     saveItemBtn.textContent = "Save";
@@ -3510,8 +3532,9 @@ deleteItemBtn.addEventListener("click", async () => {
     clearPosterFailed(id);
     renderActiveView();
     closeModal(itemModal);
+    showToast("Entry deleted.", "info");
   } catch (err) {
-    alert(err?.message || "Failed to delete entry.");
+    showToast(err?.message || "Failed to delete entry.", "error");
   }
 });
 
@@ -3522,7 +3545,7 @@ deleteItemBtn.addEventListener("click", async () => {
 document.getElementById("emojiPresets").addEventListener("click", (e) => {
   if (e.target.classList.contains("emoji-chip")) {
     inputAvatar.value = e.target.textContent;
-    if (!profileModalAvatarUrl) {
+    if (!profileModalAvatarUrl && !profileModalAvatarPreviewUrl) {
       updateProfileModalAvatarPreview();
     }
   }
@@ -3530,7 +3553,7 @@ document.getElementById("emojiPresets").addEventListener("click", (e) => {
 
 profileForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!isOwner || !currentUser) return;
+  if (!currentUser || !currentUserProfile) return;
 
   saveProfileBtn.disabled = true;
   saveProfileBtn.textContent = "Saving...";
@@ -3539,7 +3562,7 @@ profileForm.addEventListener("submit", async (e) => {
     const rawDiscord = inputDiscordId.value.trim();
     const cleanedDiscord = cleanDiscordId(rawDiscord);
     if (rawDiscord && !cleanedDiscord) {
-      alert("Discord User ID must be 17–20 digits (not a username).");
+      showToast("Discord User ID must be 17–20 digits (not a username).", "error");
       return;
     }
 
@@ -3547,33 +3570,36 @@ profileForm.addEventListener("submit", async (e) => {
     if (profileModalAvatarBlob) {
       saveProfileBtn.textContent = "Uploading photo...";
       finalAvatarUrl = await dbUploadAvatar(currentUser.id, profileModalAvatarBlob);
-    } else if (!finalAvatarUrl && viewedProfile.avatarUrl) {
+    } else if (!finalAvatarUrl && currentUserProfile.avatarUrl) {
       await dbDeleteAvatar(currentUser.id);
     }
 
-    const prevDiscordId = viewedProfile.discordId || "";
+    const prevDiscordId = currentUserProfile.discordId || "";
     const updated = await dbUpdateProfile(currentUser.id, {
       avatar: inputAvatar.value.trim() || "🎬",
       avatarUrl: finalAvatarUrl,
-      name: inputName.value.trim() || viewedProfile.username,
+      name: inputName.value.trim() || currentUserProfile.username,
       bio: inputBio.value.trim(),
       discordId: cleanedDiscord,
     });
     clearPendingAvatarPreview();
-    viewedProfile = updated;
     currentUserProfile = updated;
-    renderProfile();
-    closeModal(profileModal);
 
-    if (cleanedDiscord !== prevDiscordId) {
-      if (cleanedDiscord) {
-        connectLanyardForProfile(cleanedDiscord);
-      } else {
-        disconnectLanyard();
+    if (viewedProfile && viewedProfile.id === currentUser.id) {
+      viewedProfile = updated;
+      renderProfile();
+      if (activeView === "profile" && cleanedDiscord !== prevDiscordId) {
+        if (cleanedDiscord) connectLanyardForProfile(cleanedDiscord);
+        else disconnectLanyard();
       }
+    } else if (activeView === "feed") {
+      loadLiveFriendsStrip();
     }
+
+    closeModal(profileModal);
+    showToast("Profile saved!", "success");
   } catch (err) {
-    alert(err?.message || "Failed to update profile.");
+    showToast(err?.message || "Failed to update profile.", "error");
   } finally {
     saveProfileBtn.disabled = false;
     saveProfileBtn.textContent = "Save";
@@ -3622,7 +3648,6 @@ document.addEventListener("keydown", (e) => {
     settingsPopover.classList.add("hidden");
     closeStatusMenu();
     [
-      peopleModal,
       connectionsModal,
       authModal,
       itemViewModal,
@@ -3634,7 +3659,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("popstate", () => {
-  loadProfileView(getRequestedUsernameFromUrl());
+  resolveCurrentRoute(true);
 });
 
 // Start app
