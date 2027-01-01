@@ -2,6 +2,7 @@ const SUPABASE_URL = "https://evikltliccljetevpsyq.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iJDnBoBjYZKSrCdunRtk2g_NYfJiMGZ";
 
 const DEFAULT_FEATURED_USERNAME = "xzashofficial";
+const AVATAR_BUCKET = "avatars";
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -15,6 +16,12 @@ function cleanDiscordId(value) {
   return digits.length >= 17 && digits.length <= 20 ? digits : "";
 }
 
+function cleanHttpUrl(value, maxLen = 1000) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed || trimmed.length > maxLen) return "";
+  return /^https?:\/\//i.test(trimmed) ? trimmed : "";
+}
+
 function mapProfileRow(row) {
   if (!row) return null;
   return {
@@ -22,7 +29,7 @@ function mapProfileRow(row) {
     username: row.username,
     name: row.display_name || row.username,
     avatar: row.avatar || "🎬",
-    avatarUrl: row.avatar_url || "",
+    avatarUrl: cleanHttpUrl(row.avatar_url, 500),
     bio: row.bio || "",
     accentColor: /^#[0-9a-f]{6}$/i.test(row.accent_color || "")
       ? row.accent_color
@@ -51,6 +58,37 @@ function mapMediaRow(row) {
     album: row.album || "",
     previewUrl: row.preview_url || "",
   };
+}
+
+// --- Storage: Avatars ---
+async function dbUploadAvatar(userId, blob) {
+  if (!userId || !blob) throw new Error("Missing avatar file.");
+
+  const ext = blob.type === "image/webp" ? "webp" : "jpg";
+  const filePath = `${userId}/avatar.${ext}`;
+  const stalePath = `${userId}/avatar.${ext === "webp" ? "jpg" : "webp"}`;
+
+  const { error } = await sb.storage.from(AVATAR_BUCKET).upload(filePath, blob, {
+    upsert: true,
+    contentType: blob.type || "image/jpeg",
+    cacheControl: "3600",
+  });
+
+  if (error) throw error;
+
+  // Clean up previous format if user switched browsers
+  sb.storage.from(AVATAR_BUCKET).remove([stalePath]).catch(() => {});
+
+  const { data } = sb.storage.from(AVATAR_BUCKET).getPublicUrl(filePath);
+  return `${data.publicUrl}?v=${Date.now()}`;
+}
+
+async function dbDeleteAvatar(userId) {
+  if (!userId) return;
+  await sb.storage
+    .from(AVATAR_BUCKET)
+    .remove([`${userId}/avatar.webp`, `${userId}/avatar.jpg`, `${userId}/avatar.png`])
+    .catch(() => {});
 }
 
 async function dbGetProfileByUsername(username) {
@@ -100,7 +138,7 @@ async function dbSearchProfiles(query = "", limit = 40) {
     .limit(limit);
 
   if (clean) {
-    const safe = clean.replace(/[,%()]/g, "");
+    const safe = clean.replace(/[,%().*\\]/g, "");
     if (safe) {
       req = req.or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`);
     }
@@ -113,12 +151,12 @@ async function dbSearchProfiles(query = "", limit = 40) {
 
 async function dbUpdateProfile(userId, updates) {
   const payload = {
-    display_name: updates.name,
-    avatar: updates.avatar,
-    bio: updates.bio,
+    display_name: String(updates.name || "").trim().slice(0, 40),
+    avatar: String(updates.avatar || "🎬").trim().slice(0, 8),
+    bio: String(updates.bio || "").trim().slice(0, 140),
   };
   if ("avatarUrl" in updates) {
-    payload.avatar_url = updates.avatarUrl || "";
+    payload.avatar_url = cleanHttpUrl(updates.avatarUrl, 500);
   }
   if ("discordId" in updates) {
     payload.discord_id = cleanDiscordId(updates.discordId);
@@ -222,20 +260,20 @@ async function dbLoadUserData(userId) {
 
 function toDbMediaPayload(item) {
   const payload = {};
-  if ("title" in item) payload.title = item.title;
+  if ("title" in item) payload.title = String(item.title || "").trim().slice(0, 200);
   if ("year" in item) payload.year = item.year;
-  if ("genre" in item) payload.genre = item.genre || "";
-  if ("rating" in item) payload.rating = item.rating;
-  if ("status" in item) payload.status = item.status;
-  if ("poster" in item) payload.poster = item.poster || "";
-  if ("review" in item) payload.review = item.review || "";
-  if ("description" in item) payload.description = item.description || "";
-  if ("extRating" in item) payload.ext_rating = item.extRating || "";
-  if ("extVotes" in item) payload.ext_votes = Number(item.extVotes) || 0;
-  if ("extSource" in item) payload.ext_source = item.extSource || "";
-  if ("artist" in item) payload.artist = item.artist || "";
-  if ("album" in item) payload.album = item.album || "";
-  if ("previewUrl" in item) payload.preview_url = item.previewUrl || "";
+  if ("genre" in item) payload.genre = String(item.genre || "").trim().slice(0, 160);
+  if ("rating" in item) payload.rating = Math.min(10, Math.max(0, Number(item.rating) || 0));
+  if ("status" in item) payload.status = STATUS_ORDER.includes(item.status) ? item.status : "none";
+  if ("poster" in item) payload.poster = cleanHttpUrl(item.poster, 1000);
+  if ("review" in item) payload.review = String(item.review || "").trim().slice(0, 4000);
+  if ("description" in item) payload.description = String(item.description || "").trim().slice(0, 2000);
+  if ("extRating" in item) payload.ext_rating = String(item.extRating || "").trim().slice(0, 32);
+  if ("extVotes" in item) payload.ext_votes = Math.max(0, Number(item.extVotes) || 0);
+  if ("extSource" in item) payload.ext_source = String(item.extSource || "").trim().slice(0, 40);
+  if ("artist" in item) payload.artist = String(item.artist || "").trim().slice(0, 160);
+  if ("album" in item) payload.album = String(item.album || "").trim().slice(0, 200);
+  if ("previewUrl" in item) payload.preview_url = cleanHttpUrl(item.previewUrl, 1000);
   return payload;
 }
 
@@ -273,50 +311,52 @@ async function dbDeleteMediaItem(itemId) {
 
 async function dbReplaceAllUserData(userId, payload) {
   if (payload.profile) {
-    await dbUpdateProfile(userId, {
+    const importedAvatarUrl = cleanHttpUrl(
+      payload.profile.avatarUrl || payload.profile.avatar_url || "",
+      500
+    );
+    const profilePatch = {
       name: String(payload.profile.name || DEFAULT_PROFILE.name).slice(0, 40),
-      avatar: String(payload.profile.avatar || DEFAULT_PROFILE.avatar).slice(0, 4),
-      avatarUrl: String(payload.profile.avatarUrl || payload.profile.avatar_url || ""),
+      avatar: String(payload.profile.avatar || DEFAULT_PROFILE.avatar).slice(0, 8),
       bio: String(payload.profile.bio || "").slice(0, 140),
       discordId: String(payload.profile.discordId || payload.profile.discord_id || ""),
       accentColor: payload.profile.accentColor,
       neonEnabled: payload.profile.neonEnabled,
-    });
+    };
+    // Only overwrite avatar_url if backup has a valid https URL (ignores legacy Base64)
+    if (importedAvatarUrl) {
+      profilePatch.avatarUrl = importedAvatarUrl;
+    }
+    await dbUpdateProfile(userId, profilePatch);
   }
 
   if (payload.catalog && typeof payload.catalog === "object") {
-    const { error: delMediaErr } = await sb.from("media_items").delete().eq("user_id", userId);
-    if (delMediaErr) throw delMediaErr;
-
     const rows = [];
     Object.keys(CATEGORY_CONFIG).forEach((cat) => {
       const items = Array.isArray(payload.catalog[cat]) ? payload.catalog[cat] : [];
       items.forEach((item) => {
         if (!item?.title) return;
         rows.push({
-          user_id: userId,
           category: cat,
-          title: String(item.title).trim(),
+          title: String(item.title).trim().slice(0, 200),
           year: Number(item.year) || null,
-          genre: String(item.genre || "").trim(),
+          genre: String(item.genre || "").trim().slice(0, 160),
           rating: Math.min(10, Math.max(0, Number(item.rating) || 0)),
           status: STATUS_ORDER.includes(item.status) ? item.status : "none",
-          poster: String(item.poster || "").trim(),
-          review: String(item.review || "").trim(),
-          description: String(item.description || "").trim(),
-          ext_rating: String(item.extRating || item.ext_rating || "").trim(),
-          ext_votes: Number(item.extVotes || item.ext_votes) || 0,
-          ext_source: String(item.extSource || item.ext_source || "").trim(),
-          artist: String(item.artist || "").trim(),
-          album: String(item.album || "").trim(),
-          preview_url: String(item.previewUrl || item.preview_url || "").trim(),
+          poster: cleanHttpUrl(item.poster, 1000),
+          review: String(item.review || "").trim().slice(0, 4000),
+          description: String(item.description || "").trim().slice(0, 2000),
+          ext_rating: String(item.extRating || item.ext_rating || "").trim().slice(0, 32),
+          ext_votes: Math.max(0, Number(item.extVotes || item.ext_votes) || 0),
+          ext_source: String(item.extSource || item.ext_source || "").trim().slice(0, 40),
+          artist: String(item.artist || "").trim().slice(0, 160),
+          album: String(item.album || "").trim().slice(0, 200),
+          preview_url: cleanHttpUrl(item.previewUrl || item.preview_url, 1000),
         });
       });
     });
 
-    if (rows.length) {
-      const { error: insMediaErr } = await sb.from("media_items").insert(rows);
-      if (insMediaErr) throw insMediaErr;
-    }
+    const { error } = await sb.rpc("replace_my_catalog", { p_items: rows });
+    if (error) throw error;
   }
 }

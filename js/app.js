@@ -22,6 +22,8 @@ let peopleTab = "all";
 let connectionsTab = "friends";
 let peopleSearchTimer = null;
 let profileModalAvatarUrl = "";
+let profileModalAvatarBlob = null;
+let profileModalAvatarPreviewUrl = "";
 const inFlightPosterIds = new Set();
 
 // Live lookup & read-only media metadata draft for Add/Edit modal
@@ -266,12 +268,7 @@ function isSafeUrl(url) {
 }
 
 function isSafeAvatarUrl(url) {
-  if (typeof url !== "string") return false;
-  const trimmed = url.trim();
-  return (
-    /^https?:\/\//i.test(trimmed) ||
-    /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)
-  );
+  return isSafeUrl(url);
 }
 
 function isValidHex(hex) {
@@ -375,11 +372,15 @@ function hasItemInMyCatalog(category, item) {
   return myCatalog[category].some((entry) => getMediaMatchKey(category, entry) === targetKey);
 }
 
-function resizeImageToAvatarDataUrl(file, size = 180) {
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+}
+
+function resizeImageToAvatarBlob(file, size = 256) {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const canvas = document.createElement("canvas");
         canvas.width = size;
@@ -391,12 +392,17 @@ function resizeImageToAvatarDataUrl(file, size = 180) {
         const sy = (img.height - side) / 2;
 
         ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        let dataUrl = canvas.toDataURL("image/webp", 0.84);
-        if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/jpeg", 0.84);
-        }
         URL.revokeObjectURL(objectUrl);
-        resolve(dataUrl);
+
+        let blob = await canvasToBlob(canvas, "image/webp", 0.85);
+        if (!blob || blob.type !== "image/webp") {
+          blob = await canvasToBlob(canvas, "image/jpeg", 0.85);
+        }
+        if (!blob) {
+          reject(new Error("Could not encode avatar image."));
+          return;
+        }
+        resolve(blob);
       } catch (err) {
         URL.revokeObjectURL(objectUrl);
         reject(err);
@@ -2590,9 +2596,21 @@ function openItemModal(item = null) {
   }
 }
 
+function clearPendingAvatarPreview() {
+  if (profileModalAvatarPreviewUrl) {
+    URL.revokeObjectURL(profileModalAvatarPreviewUrl);
+    profileModalAvatarPreviewUrl = "";
+  }
+  profileModalAvatarBlob = null;
+}
+
 function updateProfileModalAvatarPreview() {
-  if (isSafeAvatarUrl(profileModalAvatarUrl)) {
-    avatarUploadPreview.innerHTML = `<img class="avatar-img" src="${escapeHtml(profileModalAvatarUrl)}" alt="Avatar preview" />`;
+  const previewSrc =
+    profileModalAvatarPreviewUrl ||
+    (isSafeAvatarUrl(profileModalAvatarUrl) ? profileModalAvatarUrl : "");
+
+  if (previewSrc) {
+    avatarUploadPreview.innerHTML = `<img class="avatar-img" src="${escapeHtml(previewSrc)}" alt="Avatar preview" />`;
     removeAvatarBtn.classList.remove("hidden");
   } else {
     avatarUploadPreview.textContent = inputAvatar.value.trim() || "🎬";
@@ -2602,6 +2620,7 @@ function updateProfileModalAvatarPreview() {
 
 function openProfileModal() {
   if (!isOwner || !viewedProfile) return;
+  clearPendingAvatarPreview();
   profileModalAvatarUrl = viewedProfile.avatarUrl || "";
   inputAvatar.value = viewedProfile.avatar;
   inputName.value = viewedProfile.name;
@@ -3043,7 +3062,10 @@ avatarFileInput.addEventListener("change", async () => {
   uploadAvatarBtn.disabled = true;
   uploadAvatarBtn.textContent = "Processing...";
   try {
-    profileModalAvatarUrl = await resizeImageToAvatarDataUrl(file, 180);
+    const blob = await resizeImageToAvatarBlob(file, 256);
+    clearPendingAvatarPreview();
+    profileModalAvatarBlob = blob;
+    profileModalAvatarPreviewUrl = URL.createObjectURL(blob);
     updateProfileModalAvatarPreview();
   } catch (err) {
     alert(err?.message || "Could not process this image.");
@@ -3054,12 +3076,13 @@ avatarFileInput.addEventListener("change", async () => {
 });
 
 removeAvatarBtn.addEventListener("click", () => {
+  clearPendingAvatarPreview();
   profileModalAvatarUrl = "";
   updateProfileModalAvatarPreview();
 });
 
 inputAvatar.addEventListener("input", () => {
-  if (!profileModalAvatarUrl) {
+  if (!profileModalAvatarUrl && !profileModalAvatarPreviewUrl) {
     updateProfileModalAvatarPreview();
   }
 });
@@ -3520,14 +3543,23 @@ profileForm.addEventListener("submit", async (e) => {
       return;
     }
 
+    let finalAvatarUrl = profileModalAvatarUrl;
+    if (profileModalAvatarBlob) {
+      saveProfileBtn.textContent = "Uploading photo...";
+      finalAvatarUrl = await dbUploadAvatar(currentUser.id, profileModalAvatarBlob);
+    } else if (!finalAvatarUrl && viewedProfile.avatarUrl) {
+      await dbDeleteAvatar(currentUser.id);
+    }
+
     const prevDiscordId = viewedProfile.discordId || "";
     const updated = await dbUpdateProfile(currentUser.id, {
       avatar: inputAvatar.value.trim() || "🎬",
-      avatarUrl: profileModalAvatarUrl,
+      avatarUrl: finalAvatarUrl,
       name: inputName.value.trim() || viewedProfile.username,
       bio: inputBio.value.trim(),
       discordId: cleanedDiscord,
     });
+    clearPendingAvatarPreview();
     viewedProfile = updated;
     currentUserProfile = updated;
     renderProfile();
